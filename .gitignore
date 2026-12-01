@@ -9,3 +9,10 @@ venv/
 
 # 画像
 images/
+
+# 全探索（総当たり）を実行するスクリプト
+main4.py
+main5.py
+main6.py
+main7.py
+csg35.py

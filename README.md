@@ -9,16 +9,17 @@
 | テーブル | 内容 | 件数 |
 |---|---|---|
 | category | 武器カテゴリー | 2 |
-| weapon | 武器本体のステータス | 10 |
-| muzzle | アタッチメント：マズル | 16 |
+| weapon | 武器本体のステータス | 11 |
+| muzzle | アタッチメント：マズル | 24 |
 | barrel | アタッチメント：バレル | 9 |
-| laser | アタッチメント：レーザー | 14 |
+| laser | アタッチメント：レーザー | 21 |
 | site | アタッチメント：サイト | 23 |
-| stock | アタッチメント：ストック | 8 |
-| underbarrel | アタッチメント：アンダーバレル | 12 |
-| ammo | アタッチメント：弾薬 | 10 |
-| rear_grip | アタッチメント：リアグリップ | 6 |
-| magazine | アタッチメント：マガジン | 4 |
+| stock | アタッチメント：ストック | 11 |
+| underbarrel | アタッチメント：アンダーバレル | 15 |
+| ammo | アタッチメント：弾薬 | 15 |
+| rear_grip | アタッチメント：リアグリップ | 9 |
+| magazine | アタッチメント：マガジン | 5 |
+| guard | アタッチメント：ガード（CSG-35 から） | 2 |
 
 ## 関連
 
@@ -27,7 +28,7 @@ erDiagram
     category ||--o{ weapon : "category_id"
 ```
 
-アタッチメントの各テーブルは `weapon_id` で武器に紐付く（今は HAN 86 と VEL 46 の分。site は HAN 86 のみ）。
+アタッチメントの各テーブルは `weapon_id` で武器に紐付く（今は HAN 86・VEL 46・CSG-35 の分。site は HAN 86 のみ、guard は CSG-35 のみ）。
 
 ---
 
@@ -198,7 +199,7 @@ erDiagram
 
 ## アタッチメント（9 テーブル共通）
 
-`muzzle` / `barrel` / `laser` / `site` / `stock` / `underbarrel` / `ammo` / `rear_grip` / `magazine` はすべて同じ構成。
+`muzzle` / `barrel` / `laser` / `site` / `stock` / `underbarrel` / `ammo` / `rear_grip` / `magazine` / `guard` はすべて同じ構成。
 
 weapon と同じステータス列を持つ（`category_id` と `fire_mode` は除く）。値はアタッチメントを付けたときの元の武器のステータスからの**増減**で、プラスもマイナスもある。変化しない項目は 0。全列 NULL 不可・初期値 0。
 
@@ -248,7 +249,7 @@ weapon と同じステータス列を持つ（`category_id` と `fire_mode` は�
 | `unavailable` | その武器では付けられないアタッチメント。`{スロット名: [ident, ...]}` |
 | `incompatible` | 一緒に付けられない組み合わせの 2 次元配列。1 組は `["スロット名:ident", "スロット名:ident"]` |
 
-- スロット名はテーブル名：`muzzle` `barrel` `laser` `site` `stock` `underbarrel` `ammo` `rear_grip` `magazine`
+- スロット名はテーブル名：`muzzle` `barrel` `laser` `site` `stock` `underbarrel` `ammo` `rear_grip` `magazine` `guard`
 - 番号はアタッチメントテーブルの `ident`。`ident` は武器ごとの番号なので、同じ `"stock:1"` でも武器が違えば別のストックを指す
 - 制限がない武器は `"unavailable": {}`、`"incompatible": []` のままにする
 - JSON にはコメントを書けない
@@ -404,6 +405,15 @@ VEL 46（id 10）を総当たりして、ADS（21）・腰水平キック（35�
 ```
 .venv\Scripts\python.exe main7.py        # 5 個まで
 .venv\Scripts\python.exe main7.py 3      # 3 個まで
+```
+
+### csg35.py
+
+CSG-35（id 11）を総当たりして、ADS水平反動（27）・ADS垂直反動（28）・ADS水平キック（29）・ADS垂直キック（30）の偏差値の平均が高いカスタムを上位 20 件出力する。作りは main7.py と同じ（`WEAPON_ID`・`STATS` をファイル先頭に固定）。
+
+```
+.venv\Scripts\python.exe csg35.py        # 5 個まで
+.venv\Scripts\python.exe csg35.py 3      # 3 個まで
 ```
 
 ### src/custom_score.py

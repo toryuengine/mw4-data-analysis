@@ -10,7 +10,7 @@
 
 import json
 
-SLOTS = ["muzzle", "barrel", "laser", "site", "stock", "underbarrel", "ammo", "rear_grip", "magazine"]
+SLOTS = ["muzzle", "barrel", "laser", "site", "stock", "underbarrel", "ammo", "rear_grip", "magazine", "guard"]
 
 
 def parse_item(text):
