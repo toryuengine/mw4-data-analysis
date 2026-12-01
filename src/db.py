@@ -25,6 +25,17 @@ def connect():
     return mysql.connector.connect(**DB_CONFIG)
 
 
+def fetch_weapons():
+    """weapon テーブルの全行を id 順に辞書のリストで返す。"""
+    conn = connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT * FROM weapon ORDER BY id")
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
 def fetch_weapon(weapon_id):
     """weapon テーブルの 1 行を辞書で返す。なければ ValueError。"""
     conn = connect()
