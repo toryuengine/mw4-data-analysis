@@ -280,7 +280,14 @@ table.data small { display: block; color: var(--muted); font-size: 11px; }
 .field.is-selected > span { color: var(--accent); }
 .field.is-selected select { border-color: var(--accent); background: rgba(245, 165, 36, .08); }
 
-.register-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.register-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
 .register-bar .hint { margin-top: 2px; }
 a.primary-button { display: inline-block; text-decoration: none; }
 

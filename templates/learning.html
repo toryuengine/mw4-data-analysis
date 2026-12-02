@@ -41,31 +41,34 @@
     {% endfor %}
   </div>
   <noscript><button type="submit" class="primary-button">検索</button></noscript>
+
+  {# 選んだ組み合わせの登録（ボタンは下の register-form を送信する） #}
+  <div class="register-bar">
+    <div>
+      {% if exact %}
+        <b>この組み合わせは登録済みです</b>
+        <p class="hint">そのまま戦績の入力画面を開けます。</p>
+      {% else %}
+        <b>選んだ組み合わせを新しいカスタムとして登録</b>
+        <p class="hint">
+          {% if selected %}{{ selected|length }} 個のアタッチメント{% else %}アタッチメントなし（素の {{ weapon.name }}）{% endif %}
+          で登録し、戦績の入力画面に進みます。
+        </p>
+      {% endif %}
+    </div>
+    {% if exact %}
+      <a class="primary-button" href="{{ url_for('learning_detail', loadout_id=exact.id) }}">戦績を入力する</a>
+    {% else %}
+      <button type="submit" form="register-form" class="primary-button">登録して戦績を入力</button>
+    {% endif %}
+  </div>
 </form>
 
-{# 選んだ組み合わせがまだ登録されていなければ、登録ボタンを出す #}
-<form method="post" action="{{ url_for('learning_new') }}" class="register-bar panel">
+<form method="post" action="{{ url_for('learning_new') }}" id="register-form" hidden>
   <input type="hidden" name="weapon" value="{{ weapon.id }}">
   {% for slot, ident in selected.items() %}
     <input type="hidden" name="att_{{ slot }}" value="{{ ident }}">
   {% endfor %}
-  <div>
-    {% if exact %}
-      <b>この組み合わせは登録済みです</b>
-      <p class="hint">下の一覧の「{{ weapon.name }}」のカスタムから開けます。</p>
-    {% else %}
-      <b>選んだ組み合わせを新しいカスタムとして登録</b>
-      <p class="hint">
-        {% if selected %}{{ selected|length }} 個のアタッチメント{% else %}アタッチメントなし（素の {{ weapon.name }}）{% endif %}
-        で登録し、戦績の入力画面に進みます。
-      </p>
-    {% endif %}
-  </div>
-  {% if exact %}
-    <a class="primary-button" href="{{ url_for('learning_detail', loadout_id=exact.id) }}">戦績を入力する</a>
-  {% else %}
-    <button type="submit" class="primary-button">登録して戦績を入力</button>
-  {% endif %}
 </form>
 
 <section class="panel">
