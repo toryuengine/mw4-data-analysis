@@ -567,5 +567,87 @@ def learning_delete_record(record_id):
     return render_template("learning_record_delete.html", **record_page_context(record))
 
 
+def weapon_name(weapon_id):
+    return next((w["name"] for w in load_weapons() if w["id"] == weapon_id), f"武器 {weapon_id}")
+
+
+def render_loadout_edit(loadout, weapon_rows, weapon, chosen, merge_target=None):
+    """カスタムの修正画面。merge_target があれば「登録済みのカスタムにまとめますか？」の確認を出す。"""
+    attachments = load_attachments(weapon["id"])
+    if merge_target:
+        merge_target["parts"] = describe(merge_target, attachments)
+    return render_template(
+        "learning_loadout_edit.html", loadout=loadout, weapon=next(
+            (w for w in load_weapons() if w["id"] == loadout["weapon_id"]), None),
+        parts=describe(loadout, load_attachments(loadout["weapon_id"])),
+        weapons=weapon_rows, new_weapon=weapon, attachments=attachments,
+        slots=[s for s in SLOTS if s in attachments], slot_labels=SLOT_LABELS, chosen=chosen,
+        max_attachments=LEARNING_MAX_ATTACHMENTS, merge_target=merge_target,
+    )
+
+
+@app.route("/learning/<int:loadout_id>/edit", methods=["GET", "POST"])
+def learning_edit_loadout(loadout_id):
+    """カスタムの武器・アタッチメントを修正する。戦績はそのまま引き継ぐ。
+
+    修正後の組み合わせが登録済みなら、確認してから（merge=yes 付きで送られたら）戦績をそちらにまとめる。
+    """
+    learning_tables()
+    loadout = learning_db.get_loadout(loadout_id)
+    if loadout is None:
+        abort(404)
+    weapon_rows = weapons_with_attachments()
+    form = request.form if request.method == "POST" else request.args
+    weapon_id = form.get("weapon", type=int, default=loadout["weapon_id"])
+    weapon = next((w for w in weapon_rows if w["id"] == weapon_id), None)
+    if weapon is None:
+        abort(400)
+    attachments = load_attachments(weapon["id"])
+
+    if request.method == "GET":
+        # 武器を変えたときは、アタッチメントを選び直す
+        chosen = dict(loadout["attachments"]) if weapon["id"] == loadout["weapon_id"] else {}
+        return render_loadout_edit(loadout, weapon_rows, weapon, chosen)
+
+    chosen = read_attachments(request.form, attachments)
+    problem = check_loadout(weapon["id"], chosen)
+    if problem:
+        flash(problem, "error")
+        return render_loadout_edit(loadout, weapon_rows, weapon, chosen)
+    if weapon["id"] == loadout["weapon_id"] and chosen == loadout["attachments"]:
+        flash("変更はありませんでした。", "info")
+        return redirect(url_for("learning_detail", loadout_id=loadout_id))
+
+    target_id = learning_db.find_loadout(weapon["id"], chosen)
+    if target_id is None:
+        learning_db.update_loadout(loadout_id, weapon["id"], chosen)
+        flash("カスタムを修正しました。", "info")
+        return redirect(url_for("learning_detail", loadout_id=loadout_id))
+    if request.form.get("merge") != "yes":
+        return render_loadout_edit(loadout, weapon_rows, weapon, chosen,
+                                   merge_target=learning_db.get_loadout(target_id))
+    moved = learning_db.merge_loadout(loadout_id, target_id)
+    flash(f"登録済みのカスタムに戦績 {moved} 件をまとめました。", "info")
+    return redirect(url_for("learning_detail", loadout_id=target_id))
+
+
+@app.route("/learning/<int:loadout_id>/delete", methods=["GET", "POST"])
+def learning_delete_loadout(loadout_id):
+    """GET は確認画面。確認画面の「削除する」ボタン（confirm=yes 付き）で送られたときだけ消す。"""
+    learning_tables()
+    loadout = learning_db.get_loadout(loadout_id)
+    if loadout is None:
+        abort(404)
+    if request.method == "POST" and request.form.get("confirm") == "yes":
+        learning_db.delete_loadout(loadout_id)
+        flash(f"{weapon_name(loadout['weapon_id'])} のカスタムを削除しました（戦績 {loadout['matches']} 件も削除）。", "info")
+        return redirect(url_for("learning", weapon=loadout["weapon_id"]))
+    return render_template(
+        "learning_loadout_delete.html", loadout=loadout,
+        weapon=next((w for w in load_weapons() if w["id"] == loadout["weapon_id"]), None),
+        parts=describe(loadout, load_attachments(loadout["weapon_id"])),
+    )
+
+
 if __name__ == "__main__":
     app.run(debug=True)

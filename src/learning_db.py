@@ -202,6 +202,73 @@ def find_or_create_loadout(weapon_id, attachments):
         conn.close()
 
 
+def find_loadout(weapon_id, attachments):
+    """同じ組み合わせのカスタムの id を返す。なければ None。"""
+    conn = connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM loadout WHERE weapon_id = %s AND signature = %s",
+                       (weapon_id, signature(attachments)))
+        row = cursor.fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def update_loadout(loadout_id, weapon_id, attachments):
+    """カスタムの武器・アタッチメントを書き換える（戦績はそのまま）。
+
+    書き換えた先の組み合わせが別のカスタムとして登録済みなら ValueError（merge_loadout() でまとめる）。
+    """
+    other = find_loadout(weapon_id, attachments)
+    if other is not None and other != loadout_id:
+        raise ValueError(f"同じ組み合わせのカスタムが登録済みです: id {other}")
+    conn = connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE loadout SET weapon_id = %s, signature = %s WHERE id = %s",
+                       (weapon_id, signature(attachments), loadout_id))
+        cursor.execute("DELETE FROM loadout_attachment WHERE loadout_id = %s", (loadout_id,))
+        cursor.executemany(
+            "INSERT INTO loadout_attachment (loadout_id, slot, ident) VALUES (%s, %s, %s)",
+            [(loadout_id, slot, ident) for slot, ident in attachments.items()],
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def merge_loadout(source_id, target_id):
+    """source_id のカスタムの戦績をすべて target_id に移し、source_id のカスタムを消す。移した戦績の件数を返す。"""
+    if source_id == target_id:
+        raise ValueError("同じカスタムにはまとめられません")
+    conn = connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) FROM loadout WHERE id = %s", (target_id,))
+        if cursor.fetchone()[0] == 0:
+            raise ValueError(f"まとめる先のカスタムがありません: id {target_id}")
+        cursor.execute("UPDATE match_record SET loadout_id = %s WHERE loadout_id = %s", (target_id, source_id))
+        moved = cursor.rowcount
+        cursor.execute("DELETE FROM loadout WHERE id = %s", (source_id,))
+        conn.commit()
+        return moved
+    finally:
+        conn.close()
+
+
+def delete_loadout(loadout_id):
+    """カスタムを消す（アタッチメントと戦績も一緒に消える）。消したら True。"""
+    conn = connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM loadout WHERE id = %s", (loadout_id,))
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
 def _summaries(cursor, where, params):
     """カスタムの一覧を、戦績の合計付きで返す。"""
     cursor.execute(

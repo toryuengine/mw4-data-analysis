@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}カスタムの削除 | MW4 武器分析{% endblock %}
+{% block content %}
+{% set heading = 'カスタムの削除' %}
+{% include "_record_head.html" %}
+
+<div class="narrow">
+  <section class="panel confirm-panel">
+    <h2>このカスタムを削除しますか？</h2>
+    <p class="hint">カスタムと、その戦績がすべて削除されます。元に戻せません。</p>
+
+    <dl class="record-detail">
+      <div><dt>武器</dt><dd>{{ weapon.name if weapon else '武器 ' ~ loadout.weapon_id }}</dd></div>
+      <div><dt>アタッチメント</dt><dd>{{ parts|length }} 個</dd></div>
+      <div><dt>一緒に消える戦績</dt><dd><b>{{ loadout.matches }}</b> 件
+        {% if loadout.matches %}（{{ loadout.kills }} キル / {{ loadout.deaths }} デス）{% endif %}</dd></div>
+      <div><dt>登録日時</dt><dd>{{ loadout.created_at.strftime('%Y/%m/%d %H:%M') }}</dd></div>
+    </dl>
+
+    <form method="post" class="button-row">
+      <input type="hidden" name="confirm" value="yes">
+      <a class="ghost-link" href="{{ url_for('learning_edit_loadout', loadout_id=loadout.id) }}">キャンセル</a>
+      <button type="submit" class="danger-button">削除する</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

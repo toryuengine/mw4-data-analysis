@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}カスタムの修正 | MW4 武器分析{% endblock %}
+{% block content %}
+{% set heading = 'カスタムの修正' %}
+{% include "_record_head.html" %}
+
+{% if merge_target %}
+  {# 修正後の組み合わせが登録済みのとき: 戦績をそちらにまとめるか確認する #}
+  <section class="panel confirm-panel merge-panel">
+    <h2>この組み合わせは登録済みです</h2>
+    <div class="loadout-parts">
+      <span class="part weapon-part">{{ new_weapon.name }}</span>
+      {% for slot_label, name, slot in merge_target.parts %}
+        <span class="part"><em>{{ slot_label }}</em>{{ name }}</span>
+      {% else %}
+        <span class="part"><em>-</em>アタッチメントなし</span>
+      {% endfor %}
+    </div>
+    <p class="hint">
+      登録済みのカスタム（戦績 {{ merge_target.matches }} 件）に、このカスタムの戦績 {{ loadout.matches }} 件を移してまとめます。
+      まとめたあと、このカスタムは一覧から消えます。元に戻せません。
+    </p>
+    <form method="post" class="button-row">
+      <input type="hidden" name="weapon" value="{{ new_weapon.id }}">
+      {% for slot, ident in chosen.items() %}
+        <input type="hidden" name="att_{{ slot }}" value="{{ ident }}">
+      {% endfor %}
+      <input type="hidden" name="merge" value="yes">
+      <a class="ghost-link" href="{{ url_for('learning_edit_loadout', loadout_id=loadout.id, weapon=new_weapon.id) }}">選び直す</a>
+      <button type="submit" class="danger-button">戦績をまとめる</button>
+    </form>
+  </section>
+{% endif %}
+
+<form method="post" class="panel form-panel">
+  <h2>修正後のアタッチメント</h2>
+  <div class="search-head">
+    <label class="field weapon-field">
+      <span>武器</span>
+      {# 武器を変えるとアタッチメントの候補が変わるので、画面を読み直す #}
+      <select name="weapon" onchange="location.href='{{ url_for('learning_edit_loadout', loadout_id=loadout.id) }}?weapon=' + this.value">
+        {% for w in weapons %}
+          <option value="{{ w.id }}" {% if w.id == new_weapon.id %}selected{% endif %}>{{ w.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="search-meta">
+      <span class="picker-count" id="att-count">{{ chosen|length }} / {{ max_attachments }} 個選択中</span>
+    </div>
+  </div>
+
+  <div class="form-grid">
+    {% for slot in slots %}
+      <label class="field{% if slot in chosen %} is-selected{% endif %}">
+        <span>{{ slot_labels.get(slot, slot) }}</span>
+        <select name="att_{{ slot }}" data-att>
+          <option value="">なし</option>
+          {% for ident, row in attachments[slot].items() %}
+            <option value="{{ ident }}" {% if chosen.get(slot) == ident %}selected{% endif %}>{{ row.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    {% endfor %}
+  </div>
+  <p class="hint">戦績（{{ loadout.matches }} 件）はそのまま修正後のカスタムに引き継がれます。</p>
+
+  <div class="button-row">
+    <a class="ghost-link" href="{{ url_for('learning_detail', loadout_id=loadout.id) }}">キャンセル</a>
+    <button type="submit" class="primary-button">修正を保存</button>
+  </div>
+</form>
+
+<section class="panel danger-zone">
+  <div>
+    <b>このカスタムを削除する</b>
+    <p class="hint">戦績 {{ loadout.matches }} 件も一緒に削除されます。削除ボタンを押すと確認画面に進みます。</p>
+  </div>
+  <a class="danger-button" href="{{ url_for('learning_delete_loadout', loadout_id=loadout.id) }}">削除</a>
+</section>
+
+<script>
+  // 選んだ数の表示と、選択中の枠の色を、選び直したときに更新する
+  (function () {
+    const selects = document.querySelectorAll("select[data-att]");
+    const count = document.getElementById("att-count");
+    const update = () => {
+      let n = 0;
+      selects.forEach((s) => {
+        const on = s.value !== "";
+        s.closest(".field").classList.toggle("is-selected", on);
+        if (on) n += 1;
+      });
+      count.textContent = `${n} / {{ max_attachments }} 個選択中`;
+      count.classList.toggle("over", n > {{ max_attachments }});
+    };
+    selects.forEach((s) => s.addEventListener("change", update));
+  })();
+</script>
+{% endblock %}

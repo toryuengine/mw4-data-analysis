@@ -467,6 +467,10 @@ input[type="text"], input[type="datetime-local"] {
 
 .confirm-panel { border-color: rgba(239, 68, 68, .45); }
 .confirm-panel h2 { color: #fca5a5; }
+.title-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.title-row h1 { margin-bottom: 4px; }
+.merge-panel .loadout-parts { margin-top: 12px; }
+.picker-count.over { color: #fca5a5; }
 .record-detail { margin: 16px 0 18px; padding: 0; display: grid; gap: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .record-detail div { display: grid; grid-template-columns: 130px 1fr; border-bottom: 1px solid var(--border); }
 .record-detail div:last-child { border-bottom: 0; }
