@@ -14,7 +14,6 @@
 import os
 import sys
 import time
-from datetime import datetime
 
 import mysql.connector
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
@@ -396,6 +395,9 @@ def learning_detail(loadout_id):
             "avg_kills": sum(kills) / len(kills),
             "avg_deaths": loadout["deaths"] / len(records),
             "best": max(kills),
+            "wins": loadout["wins"],
+            "losses": loadout["losses"],
+            "win_rate": loadout["win_rate"],
         }
 
     # プルダウンに出すもの（is_active = 1）と、集計の並び順（非表示のものも含む）
@@ -410,11 +412,11 @@ def learning_detail(loadout_id):
     last_mode = records[0]["mode_id"] if records else None
     last_map = records[0]["map_id"] if records else None
     # グラフ用（古い順）
-    chart = [{"kd": r["kd"], "kills": r["kills"], "deaths": r["deaths"],
+    chart = [{"kd": r["kd"], "kills": r["kills"], "deaths": r["deaths"], "is_win": r["is_win"],
               "date": r["played_at"].strftime("%m/%d %H:%M")} for r in reversed(records)]
     return render_template(
         "learning_detail.html", loadout=loadout, weapon=weapon, parts=describe(loadout, attachments),
-        records=records, summary=summary, chart=chart, now=datetime.now().strftime("%Y-%m-%dT%H:%M"),
+        records=records, summary=summary, chart=chart,
         modes=modes, last_mode=last_mode, mode_summary=mode_summary,
         maps=maps, last_map=last_map, map_summary=map_summary,
     )
@@ -424,14 +426,20 @@ def group_summary(records, key, order):
     """戦績を key（mode_name / map_name）ごとに集計する。記録のあるものだけ、order の順で、未設定は最後。"""
     groups = {}
     for r in records:
-        g = groups.setdefault(r[key] or "未設定", {"matches": 0, "kills": 0, "deaths": 0})
+        g = groups.setdefault(r[key] or "未設定", {"matches": 0, "kills": 0, "deaths": 0, "wins": 0, "losses": 0})
         g["matches"] += 1
         g["kills"] += r["kills"]
         g["deaths"] += r["deaths"]
+        if r["is_win"] == 1:
+            g["wins"] += 1
+        elif r["is_win"] == 0:
+            g["losses"] += 1
     names = [n for n in order if n in groups] + sorted(n for n in groups if n not in order and n != "未設定")
     if "未設定" in groups:
         names.append("未設定")
-    return [{"name": n, **groups[n], "kd": learning_db.kd_ratio(groups[n]["kills"], groups[n]["deaths"])}
+    return [{"name": n, **groups[n],
+             "kd": learning_db.kd_ratio(groups[n]["kills"], groups[n]["deaths"]),
+             "win_rate": learning_db.win_rate(groups[n]["wins"], groups[n]["losses"])}
             for n in names]
 
 
@@ -445,13 +453,11 @@ def learning_add_record(loadout_id):
     if kills is None or deaths is None or kills < 0 or deaths < 0:
         flash("キルとデスは 0 以上の整数で入力してください", "error")
         return redirect(url_for("learning_detail", loadout_id=loadout_id))
-    played_at = None
-    if request.form.get("played_at"):
-        try:
-            played_at = datetime.strptime(request.form["played_at"], "%Y-%m-%dT%H:%M")
-        except ValueError:
-            flash("日時の形式が正しくありません", "error")
-            return redirect(url_for("learning_detail", loadout_id=loadout_id))
+    result = request.form.get("result")
+    if result not in ("win", "lose"):
+        flash("勝ち・負けを選んでください", "error")
+        return redirect(url_for("learning_detail", loadout_id=loadout_id))
+    is_win = result == "win"
     # 選べるもの（is_active = 1）が 1 つでもあれば必須
     modes = {m["id"]: m["name"] for m in learning_db.load_modes()}
     mode_id = request.form.get("mode_id", type=int)
@@ -464,10 +470,9 @@ def learning_add_record(loadout_id):
         flash("マップを選んでください", "error")
         return redirect(url_for("learning_detail", loadout_id=loadout_id))
     note = (request.form.get("note") or "").strip()[:255]
-    learning_db.add_record(loadout_id, kills, deaths, mode_id, map_id, note, played_at)
-    where = "・".join(n for n in (modes.get(mode_id), maps.get(map_id)) if n)
-    where = f"{where}・" if where else ""
-    flash(f"戦績を追加しました（{where}{kills} キル / {deaths} デス）", "info")
+    learning_db.add_record(loadout_id, kills, deaths, is_win, mode_id, map_id, note)
+    where = "・".join(n for n in ("勝ち" if is_win else "負け", modes.get(mode_id), maps.get(map_id)) if n)
+    flash(f"戦績を追加しました（{where}・{kills} キル / {deaths} デス）", "info")
     return redirect(url_for("learning_detail", loadout_id=loadout_id))
 
 

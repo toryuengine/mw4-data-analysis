@@ -93,6 +93,7 @@
           </div>
           <div class="loadout-stats">
             <div><span>試合</span><b>{{ lo.matches }}</b></div>
+            <div><span>勝率</span><b class="kd {% if lo.win_rate is not none %}{{ 'good' if lo.win_rate >= 0.5 else 'bad' }}{% endif %}">{{ '%.0f'|format(lo.win_rate * 100) ~ '%' if lo.win_rate is not none else '-' }}</b></div>
             <div><span>キル</span><b>{{ lo.kills }}</b></div>
             <div><span>デス</span><b>{{ lo.deaths }}</b></div>
             <div><span>K/D</span><b class="kd {% if lo.matches %}{{ 'good' if lo.kd >= 1 else 'bad' }}{% endif %}">{{ '%.2f'|format(lo.kd) if lo.matches else '-' }}</b></div>

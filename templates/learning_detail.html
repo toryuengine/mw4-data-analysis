@@ -18,6 +18,19 @@
   <section class="panel">
     <h2>戦績を追加</h2>
     <form method="post" action="{{ url_for('learning_add_record', loadout_id=loadout.id) }}" class="record-form">
+      <div class="field">
+        <span>勝敗</span>
+        <div class="result-toggle">
+          <label class="win">
+            <input type="radio" name="result" value="win" required>
+            <span>勝ち</span>
+          </label>
+          <label class="lose">
+            <input type="radio" name="result" value="lose">
+            <span>負け</span>
+          </label>
+        </div>
+      </div>
       <div class="kd-inputs">
         <label class="field big-number good">
           <span>キル</span>
@@ -59,10 +72,6 @@
         {% endif %}
       </label>
       <label class="field">
-        <span>試合日時</span>
-        <input type="datetime-local" name="played_at" value="{{ now }}">
-      </label>
-      <label class="field">
         <span>メモ（任意）</span>
         <input type="text" name="note" maxlength="255" placeholder="例：敵が強かった">
       </label>
@@ -78,6 +87,15 @@
     {% else %}
       <div class="result-head">
         <div class="stat-card"><span>試合数</span><b>{{ summary.matches }}</b></div>
+        <div class="stat-card">
+          <span>勝率</span>
+          {% if summary.win_rate is not none %}
+            <b class="kd {{ 'good' if summary.win_rate >= 0.5 else 'bad' }}">{{ '%.0f'|format(summary.win_rate * 100) }}%</b>
+            <span class="sub">{{ summary.wins }} 勝 {{ summary.losses }} 敗</span>
+          {% else %}
+            <b class="muted">-</b>
+          {% endif %}
+        </div>
         <div class="stat-card"><span>K/D</span><b class="kd {{ 'good' if summary.kd >= 1 else 'bad' }}">{{ '%.2f'|format(summary.kd) }}</b></div>
         <div class="stat-card"><span>合計キル / デス</span><b>{{ summary.kills }} <small>/ {{ summary.deaths }}</small></b></div>
         <div class="stat-card"><span>平均キル / デス</span><b>{{ '%.1f'|format(summary.avg_kills) }} <small>/ {{ '%.1f'|format(summary.avg_deaths) }}</small></b></div>
@@ -89,15 +107,17 @@
       {% set peak = [recent|map(attribute='kills')|max, recent|map(attribute='deaths')|max, 1]|max %}
       <div class="kd-chart" role="img" aria-label="試合ごとのキルとデス">
         {% for m in recent %}
-          <div class="kd-col" title="{{ m.date }}：{{ m.kills }} キル / {{ m.deaths }} デス（K/D {{ '%.2f'|format(m.kd) }}）">
+          {% set wl = '勝ち' if m.is_win == 1 else ('負け' if m.is_win == 0 else '勝敗なし') %}
+          <div class="kd-col" title="{{ m.date }}：{{ wl }}・{{ m.kills }} キル / {{ m.deaths }} デス（K/D {{ '%.2f'|format(m.kd) }}）">
             <div class="bars">
               <i class="bar good" style="height: {{ (m.kills / peak * 100)|round(1) }}%"></i>
               <i class="bar bad" style="height: {{ (m.deaths / peak * 100)|round(1) }}%"></i>
             </div>
+            <i class="wl-dot {{ 'win' if m.is_win == 1 else ('lose' if m.is_win == 0 else '') }}"></i>
           </div>
         {% endfor %}
       </div>
-      <p class="hint">棒グラフは直近 {{ recent|length }} 試合（左が古い）。緑がキル、赤がデス。棒にカーソルを合わせると詳細が出ます。</p>
+      <p class="hint">棒グラフは直近 {{ recent|length }} 試合（左が古い）。緑がキル、赤がデス。下の点は勝敗（緑 = 勝ち・赤 = 負け）。棒にカーソルを合わせると詳細が出ます。</p>
 
       <div class="split-tables">
         {% for title, groups, tag in [('ゲームモード別', mode_summary, 'mode-tag'), ('マップ別', map_summary, 'map-tag')] %}
@@ -106,13 +126,15 @@
           <div class="table-wrap">
             <table class="data">
               <thead>
-                <tr><th class="left">{{ title[:-1] }}</th><th>試合</th><th>キル</th><th>デス</th><th>K/D</th></tr>
+                <tr><th class="left">{{ title[:-1] }}</th><th>試合</th><th>勝敗</th><th>勝率</th><th>キル</th><th>デス</th><th>K/D</th></tr>
               </thead>
               <tbody>
                 {% for g in groups %}
                 <tr>
                   <td class="left">{% if g.name == '未設定' %}<span class="muted">未設定</span>{% else %}<span class="{{ tag }}">{{ g.name }}</span>{% endif %}</td>
                   <td>{{ g.matches }}</td>
+                  <td>{{ g.wins }}-{{ g.losses }}</td>
+                  <td class="kd {% if g.win_rate is not none %}{{ 'good' if g.win_rate >= 0.5 else 'bad' }}{% endif %}">{{ '%.0f'|format(g.win_rate * 100) ~ '%' if g.win_rate is not none else '-' }}</td>
                   <td>{{ g.kills }}</td>
                   <td>{{ g.deaths }}</td>
                   <td class="kd {{ 'good' if g.kd >= 1 else 'bad' }}">{{ '%.2f'|format(g.kd) }}</td>
@@ -130,7 +152,8 @@
         <table class="data">
           <thead>
             <tr>
-              <th class="left">試合日時</th>
+              <th class="left">記録日時</th>
+              <th>勝敗</th>
               <th class="left">ゲームモード</th>
               <th class="left">マップ</th>
               <th>キル</th>
@@ -144,6 +167,11 @@
             {% for r in records %}
             <tr>
               <td class="left">{{ r.played_at.strftime('%Y/%m/%d %H:%M') }}</td>
+              <td>
+                {% if r.is_win == 1 %}<span class="wl-badge win">勝ち</span>
+                {% elif r.is_win == 0 %}<span class="wl-badge lose">負け</span>
+                {% else %}<span class="muted">—</span>{% endif %}
+              </td>
               <td class="left">{% if r.mode_name %}<span class="mode-tag">{{ r.mode_name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="left">{% if r.map_name %}<span class="map-tag">{{ r.map_name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
               <td>{{ r.kills }}</td>

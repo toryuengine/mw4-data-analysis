@@ -5,7 +5,7 @@
     loadout_attachment カスタムに付けたアタッチメント（スロットごとに 1 行）
     game_mode          ゲームモードの一覧。is_active フラグが 1 のものだけプルダウンに出す
     game_map           マップの一覧。is_active フラグが 1 のものだけプルダウンに出す
-    match_record       試合ごとの戦績（キル・デス・ゲームモード・マップ・メモ・日時）
+    match_record       試合ごとの戦績（キル・デス・勝敗・ゲームモード・マップ・メモ・記録日時）
 
 アタッチメントは {スロット名: ident} の辞書で受け渡しする（brute_force.py の combinations と同じ形）。
 
@@ -73,10 +73,11 @@ SCHEMA = [
         loadout_id INT NOT NULL COMMENT 'カスタムID',
         kills INT NOT NULL COMMENT 'キル数',
         deaths INT NOT NULL COMMENT 'デス数',
+        is_win TINYINT(1) NULL COMMENT '勝敗（1: 勝ち / 0: 負け）',
         mode_id INT NULL COMMENT 'ゲームモードID（game_mode.id）',
         map_id INT NULL COMMENT 'マップID（game_map.id）',
         note VARCHAR(255) NULL COMMENT 'メモ',
-        played_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '試合日時',
+        played_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '記録した日時（自動）',
         KEY idx_match_loadout (loadout_id, played_at),
         CONSTRAINT fk_match_loadout FOREIGN KEY (loadout_id) REFERENCES loadout (id) ON DELETE CASCADE,
         CONSTRAINT fk_match_mode FOREIGN KEY (mode_id) REFERENCES game_mode (id),
@@ -91,6 +92,7 @@ ADDED_COLUMNS = [
                 "ADD CONSTRAINT fk_match_mode FOREIGN KEY (mode_id) REFERENCES game_mode (id)"),
     ("map_id", "COLUMN map_id INT NULL COMMENT 'マップID（game_map.id）' AFTER mode_id, "
                "ADD CONSTRAINT fk_match_map FOREIGN KEY (map_id) REFERENCES game_map (id)"),
+    ("is_win", "COLUMN is_win TINYINT(1) NULL COMMENT '勝敗（1: 勝ち / 0: 負け）' AFTER deaths"),
 ]
 
 # 以前は名前の文字列で持っていた列: (古い列, 選択肢のテーブル, 新しい id の列)
@@ -208,6 +210,8 @@ def _summaries(cursor, where, params):
                COUNT(m.id) AS matches,
                COALESCE(SUM(m.kills), 0) AS kills,
                COALESCE(SUM(m.deaths), 0) AS deaths,
+               COALESCE(SUM(m.is_win = 1), 0) AS wins,
+               COALESCE(SUM(m.is_win = 0), 0) AS losses,
                MAX(m.played_at) AS last_played
         FROM loadout l
         LEFT JOIN match_record m ON m.loadout_id = l.id
@@ -226,9 +230,10 @@ def _summaries(cursor, where, params):
         for r in cursor.fetchall():
             loadouts[r["loadout_id"]]["attachments"][r["slot"]] = r["ident"]
     for lo in loadouts.values():
-        lo["kills"] = int(lo["kills"])
-        lo["deaths"] = int(lo["deaths"])
+        for key in ("kills", "deaths", "wins", "losses"):
+            lo[key] = int(lo[key])
         lo["kd"] = kd_ratio(lo["kills"], lo["deaths"])
+        lo["win_rate"] = win_rate(lo["wins"], lo["losses"])
     return list(loadouts.values())
 
 
@@ -260,11 +265,13 @@ def get_loadout(loadout_id):
     return rows[0] if rows else None
 
 
-def add_record(loadout_id, kills, deaths, mode_id=None, map_id=None, note=None, played_at=None):
+def add_record(loadout_id, kills, deaths, is_win=None, mode_id=None, map_id=None, note=None, played_at=None):
     """試合の戦績を 1 件追加する。
 
-    mode_id : game_mode の id。is_active = 1 のものだけ（それ以外は ValueError）
-    map_id  : game_map の id。is_active = 1 のものだけ（それ以外は ValueError）
+    is_win    : True = 勝ち / False = 負け / None = 記録しない
+    mode_id   : game_mode の id。is_active = 1 のものだけ（それ以外は ValueError）
+    map_id    : game_map の id。is_active = 1 のものだけ（それ以外は ValueError）
+    played_at : 省略時は今の日時
     """
     if mode_id is not None and mode_id not in {m["id"] for m in load_modes()}:
         raise ValueError(f"選べないゲームモードです: id {mode_id!r}")
@@ -274,9 +281,10 @@ def add_record(loadout_id, kills, deaths, mode_id=None, map_id=None, note=None, 
     try:
         cursor = conn.cursor()
         cursor.execute(
-            "INSERT INTO match_record (loadout_id, kills, deaths, mode_id, map_id, note, played_at) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            (loadout_id, kills, deaths, mode_id, map_id, note or None, played_at or datetime.now()),
+            "INSERT INTO match_record (loadout_id, kills, deaths, is_win, mode_id, map_id, note, played_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (loadout_id, kills, deaths, None if is_win is None else int(bool(is_win)), mode_id, map_id,
+             note or None, played_at or datetime.now()),
         )
         conn.commit()
     finally:
@@ -289,7 +297,7 @@ def list_records(loadout_id):
     try:
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            "SELECT m.id, m.kills, m.deaths, m.mode_id, gm.name AS mode_name, m.map_id, g.name AS map_name, "
+            "SELECT m.id, m.kills, m.deaths, m.is_win, m.mode_id, gm.name AS mode_name, m.map_id, g.name AS map_name, "
             "       m.note, m.played_at "
             "FROM match_record m "
             "LEFT JOIN game_mode gm ON gm.id = m.mode_id "
@@ -325,3 +333,9 @@ def delete_record(record_id):
 def kd_ratio(kills, deaths):
     """K/D（デス 0 のときはキル数そのまま）。"""
     return kills / deaths if deaths else float(kills)
+
+
+def win_rate(wins, losses):
+    """勝率（0〜1）。勝敗を記録した試合がなければ None。"""
+    games = wins + losses
+    return wins / games if games else None
