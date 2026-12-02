@@ -22,22 +22,25 @@
 | guard | アタッチメント：ガード（CSG-35 から） | 2 |
 | loadout | 学習：一度使ったカスタム（武器＋アタッチメントの組み合わせ） | - |
 | loadout_attachment | 学習：カスタムに付けたアタッチメント（スロットごとに 1 行） | - |
+| game_mode | 学習：ゲームモードの一覧（`is_active` フラグで表示を管理） | 4 |
 | game_map | 学習：マップの一覧（`is_active` フラグで表示を管理） | 20 |
-| match_record | 学習：試合ごとのキル・デス・ゲームモード・マップ（`map_id`）・メモ・日時 | - |
+| match_record | 学習：試合ごとのキル・デス・ゲームモード（`mode_id`）・マップ（`map_id`）・メモ・日時 | - |
 
-学習の 4 テーブルは app.py の学習画面を初めて開いたときに自動で作る（`src/learning_db.py` の `ensure_tables()`）。game_map が空なら `DEFAULT_MAPS` の 20 マップを登録する。
+学習の 5 テーブルは app.py の学習画面を初めて開いたときに自動で作る（`src/learning_db.py` の `ensure_tables()`）。game_mode・game_map が空なら、`CHOICE_TABLES` に書いた 4 ゲームモード・20 マップを登録する。
 
-マップの管理（行は消さずにフラグで切り替える。過去の戦績のマップ名はそのまま残る）：
+ゲームモード・マップの管理（2 つとも同じ列。行は消さずにフラグで切り替える。過去の戦績の名前はそのまま残る）：
 
 | 列 | 内容 |
 |---|---|
+| `name` | 名前（重複不可） |
 | `is_active` | 1 = 戦績入力のプルダウンに出す / 0 = 出さない |
 | `sort_order` | プルダウンの並び順（小さいほど上） |
 
 ```sql
-UPDATE game_map SET is_active = 0 WHERE name = 'カフェ';          -- プルダウンに出さない
-UPDATE game_map SET is_active = 1 WHERE name = 'カフェ';          -- また出す
-INSERT INTO game_map (name, sort_order) VALUES ('新マップ', 21);  -- マップを追加
+UPDATE game_mode SET is_active = 0 WHERE name = 'キルコンファーム';  -- プルダウンに出さない
+UPDATE game_map  SET is_active = 1 WHERE name = 'カフェ';            -- また出す
+INSERT INTO game_mode (name, sort_order) VALUES ('新モード', 5);     -- ゲームモードを追加
+INSERT INTO game_map  (name, sort_order) VALUES ('新マップ', 21);    -- マップを追加
 ```
 
 ## 関連
@@ -460,8 +463,7 @@ Flask で、武器比較・カスタム総当たり・キルタイムをブラ�
 1. 上の「武器」で武器を選ぶ（最初は HAN 86）。その下のプルダウンでアタッチメントを選ぶ
 2. 選んだアタッチメントを**すべて含む**過去のカスタムが一覧に出る（部分一致）。何も選ばなければその武器の全カスタム
 3. 一覧のカスタムを押すと戦績の画面。キル・デス・ゲームモード・マップ・試合日時・メモを入力して追加する。合計・K/D・試合ごとの棒グラフ・ゲームモード別／マップ別の集計・履歴を確認できる
-   - ゲームモードの選択肢は `src/learning_db.py` の `GAME_MODES`（ドミネーション・チームデスマッチ・ハードポイント・キルコンファーム）
-   - マップの選択肢は game_map テーブルの `is_active = 1` のマップ（上の「マップの管理」を参照）
+   - ゲームモード・マップの選択肢は、game_mode・game_map テーブルの `is_active = 1` のもの（上の「ゲームモード・マップの管理」を参照）
    - 前の試合で選んだゲームモード・マップが、次の入力の初期値になる
 4. 選んだ組み合わせがまだなければ「登録して戦績を入力」で新しいカスタムとして登録される（5 個まで。incompatible.json のルールも確認する）
 

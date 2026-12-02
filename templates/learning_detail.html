@@ -30,12 +30,18 @@
       </div>
       <label class="field">
         <span>ゲームモード</span>
-        <select name="game_mode" required>
-          <option value="" disabled {% if not last_mode %}selected{% endif %}>選んでください</option>
-          {% for m in game_modes %}
-            <option value="{{ m }}" {% if m == last_mode %}selected{% endif %}>{{ m }}</option>
-          {% endfor %}
-        </select>
+        {% set mode_ids = modes|map(attribute='id')|list %}
+        {% if modes %}
+          <select name="mode_id" required>
+            <option value="" disabled {% if last_mode not in mode_ids %}selected{% endif %}>選んでください</option>
+            {% for m in modes %}
+              <option value="{{ m.id }}" {% if m.id == last_mode %}selected{% endif %}>{{ m.name }}</option>
+            {% endfor %}
+          </select>
+        {% else %}
+          <select disabled><option>選べるゲームモードがありません</option></select>
+          <small class="hint">game_mode テーブルで is_active = 1 のゲームモードがプルダウンに出ます。</small>
+        {% endif %}
       </label>
       <label class="field">
         <span>マップ</span>
@@ -138,7 +144,7 @@
             {% for r in records %}
             <tr>
               <td class="left">{{ r.played_at.strftime('%Y/%m/%d %H:%M') }}</td>
-              <td class="left">{% if r.game_mode %}<span class="mode-tag">{{ r.game_mode }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+              <td class="left">{% if r.mode_name %}<span class="mode-tag">{{ r.mode_name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
               <td class="left">{% if r.map_name %}<span class="map-tag">{{ r.map_name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
               <td>{{ r.kills }}</td>
               <td>{{ r.deaths }}</td>
