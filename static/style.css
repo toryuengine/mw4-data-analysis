@@ -422,6 +422,56 @@ input[type="text"], input[type="datetime-local"] {
 }
 .split-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 16px; }
 
+/* 戦績の編集・削除 */
+.narrow { max-width: 620px; }
+.button-row { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 4px; }
+.ghost-link {
+  padding: 10px 18px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 600;
+}
+.ghost-link:hover { color: var(--text); border-color: #3a4250; }
+
+.row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.small-button {
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.small-button:hover { color: var(--text); border-color: #3a4250; }
+.small-button.danger:hover { color: #fca5a5; border-color: rgba(239, 68, 68, .6); }
+
+.danger-button {
+  display: inline-block;
+  padding: 10px 22px;
+  border: 1px solid rgba(239, 68, 68, .7);
+  border-radius: 9px;
+  background: rgba(239, 68, 68, .14);
+  color: #fca5a5;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.danger-button:hover { background: rgba(239, 68, 68, .26); color: #fecaca; }
+.danger-zone { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-color: rgba(239, 68, 68, .35); }
+.danger-zone .hint { margin-top: 2px; }
+
+.confirm-panel { border-color: rgba(239, 68, 68, .45); }
+.confirm-panel h2 { color: #fca5a5; }
+.record-detail { margin: 16px 0 18px; padding: 0; display: grid; gap: 0; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.record-detail div { display: grid; grid-template-columns: 130px 1fr; border-bottom: 1px solid var(--border); }
+.record-detail div:last-child { border-bottom: 0; }
+.record-detail dt { padding: 10px 14px; background: var(--panel-2); color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.record-detail dd { margin: 0; padding: 10px 14px; }
+
 .icon-button {
   width: 28px;
   height: 28px;

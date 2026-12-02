@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}戦績の削除 | MW4 武器分析{% endblock %}
+{% block content %}
+{% set heading = '戦績の削除' %}
+{% include "_record_head.html" %}
+
+<div class="narrow">
+  <section class="panel confirm-panel">
+    <h2>この戦績を削除しますか？</h2>
+    <p class="hint">削除すると元に戻せません。</p>
+
+    <dl class="record-detail">
+      <div><dt>記録日時</dt><dd>{{ record.played_at.strftime('%Y/%m/%d %H:%M') }}</dd></div>
+      <div><dt>勝敗</dt><dd>
+        {% if record.is_win == 1 %}<span class="wl-badge win">勝ち</span>
+        {% elif record.is_win == 0 %}<span class="wl-badge lose">負け</span>
+        {% else %}<span class="muted">—</span>{% endif %}
+      </dd></div>
+      <div><dt>キル / デス</dt><dd><b>{{ record.kills }}</b> / <b>{{ record.deaths }}</b>（K/D {{ '%.2f'|format(record.kd) }}）</dd></div>
+      <div><dt>ゲームモード</dt><dd>{% if record.mode_name %}<span class="mode-tag">{{ record.mode_name }}</span>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+      <div><dt>マップ</dt><dd>{% if record.map_name %}<span class="map-tag">{{ record.map_name }}</span>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+      <div><dt>メモ</dt><dd>{{ record.note or '—' }}</dd></div>
+    </dl>
+
+    <form method="post" class="button-row">
+      <input type="hidden" name="confirm" value="yes">
+      <a class="ghost-link" href="{{ url_for('learning_detail', loadout_id=loadout.id) }}">キャンセル</a>
+      <button type="submit" class="danger-button">削除する</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

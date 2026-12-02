@@ -443,47 +443,111 @@ def group_summary(records, key, order):
             for n in names]
 
 
+def choice_options(active, current_id, current_name):
+    """プルダウンの選択肢。編集中の戦績が非表示（is_active = 0）のものを使っていれば、それも残す。"""
+    options = [dict(m) for m in active]
+    if current_id is not None and current_id not in {m["id"] for m in options}:
+        options.append({"id": current_id, "name": f"{current_name}（非表示中）"})
+    return options
+
+
+def read_record_form(form, keep_mode=None, keep_map=None):
+    """戦績のフォームを読む。戻り値は (値の辞書, エラーメッセージ)。エラーがなければメッセージは None。
+
+    keep_mode / keep_map : 編集のとき、今の戦績のゲームモード・マップ（非表示にしたものでも選べるようにする）
+    """
+    kills = form.get("kills", type=int)
+    deaths = form.get("deaths", type=int)
+    if kills is None or deaths is None or kills < 0 or deaths < 0:
+        return None, "キルとデスは 0 以上の整数で入力してください"
+    result = form.get("result")
+    if result not in ("win", "lose"):
+        return None, "勝ち・負けを選んでください"
+    # 選べるもの（is_active = 1）が 1 つでもあれば必須
+    modes = {m["id"]: m["name"] for m in learning_db.load_modes()}
+    allowed_modes = set(modes) | ({keep_mode} if keep_mode else set())
+    mode_id = form.get("mode_id", type=int)
+    if allowed_modes and mode_id not in allowed_modes:
+        return None, "ゲームモードを選んでください"
+    maps = {m["id"]: m["name"] for m in learning_db.load_maps()}
+    allowed_maps = set(maps) | ({keep_map} if keep_map else set())
+    map_id = form.get("map_id", type=int)
+    if allowed_maps and map_id not in allowed_maps:
+        return None, "マップを選んでください"
+    values = {
+        "kills": kills, "deaths": deaths, "is_win": result == "win",
+        "mode_id": mode_id, "map_id": map_id, "note": (form.get("note") or "").strip()[:255],
+    }
+    return values, None
+
+
+def record_label(r):
+    """戦績を「勝ち・ドミネーション・カフェ・12 キル / 6 デス」のような 1 行にする。"""
+    wl = "勝ち" if r.get("is_win") in (1, True) else ("負け" if r.get("is_win") in (0, False) else None)
+    parts = [p for p in (wl, r.get("mode_name"), r.get("map_name")) if p]
+    return "・".join(parts + [f"{r['kills']} キル / {r['deaths']} デス"])
+
+
 @app.post("/learning/<int:loadout_id>/records")
 def learning_add_record(loadout_id):
     learning_tables()
     if learning_db.get_loadout(loadout_id) is None:
         abort(404)
-    kills = request.form.get("kills", type=int)
-    deaths = request.form.get("deaths", type=int)
-    if kills is None or deaths is None or kills < 0 or deaths < 0:
-        flash("キルとデスは 0 以上の整数で入力してください", "error")
+    values, error = read_record_form(request.form)
+    if error:
+        flash(error, "error")
         return redirect(url_for("learning_detail", loadout_id=loadout_id))
-    result = request.form.get("result")
-    if result not in ("win", "lose"):
-        flash("勝ち・負けを選んでください", "error")
-        return redirect(url_for("learning_detail", loadout_id=loadout_id))
-    is_win = result == "win"
-    # 選べるもの（is_active = 1）が 1 つでもあれば必須
+    learning_db.add_record(loadout_id, **values)
     modes = {m["id"]: m["name"] for m in learning_db.load_modes()}
-    mode_id = request.form.get("mode_id", type=int)
-    if modes and mode_id not in modes:
-        flash("ゲームモードを選んでください", "error")
-        return redirect(url_for("learning_detail", loadout_id=loadout_id))
     maps = {m["id"]: m["name"] for m in learning_db.load_maps()}
-    map_id = request.form.get("map_id", type=int)
-    if maps and map_id not in maps:
-        flash("マップを選んでください", "error")
-        return redirect(url_for("learning_detail", loadout_id=loadout_id))
-    note = (request.form.get("note") or "").strip()[:255]
-    learning_db.add_record(loadout_id, kills, deaths, is_win, mode_id, map_id, note)
-    where = "・".join(n for n in ("勝ち" if is_win else "負け", modes.get(mode_id), maps.get(map_id)) if n)
-    flash(f"戦績を追加しました（{where}・{kills} キル / {deaths} デス）", "info")
+    label = record_label({**values, "mode_name": modes.get(values["mode_id"]), "map_name": maps.get(values["map_id"])})
+    flash(f"戦績を追加しました（{label}）", "info")
     return redirect(url_for("learning_detail", loadout_id=loadout_id))
 
 
-@app.post("/learning/records/<int:record_id>/delete")
-def learning_delete_record(record_id):
+def record_page_context(record):
+    """戦績の編集・削除画面で使う、カスタムと武器の情報。"""
+    loadout = learning_db.get_loadout(record["loadout_id"])
+    weapon = next((w for w in load_weapons() if w["id"] == loadout["weapon_id"]), None)
+    attachments = load_attachments(loadout["weapon_id"])
+    return {"record": record, "loadout": loadout, "weapon": weapon, "parts": describe(loadout, attachments),
+            "label": record_label(record)}
+
+
+@app.route("/learning/records/<int:record_id>/edit", methods=["GET", "POST"])
+def learning_edit_record(record_id):
     learning_tables()
-    loadout_id = learning_db.delete_record(record_id)
-    if loadout_id is None:
+    record = learning_db.get_record(record_id)
+    if record is None:
         abort(404)
-    flash("戦績を 1 件削除しました", "info")
-    return redirect(url_for("learning_detail", loadout_id=loadout_id))
+    if request.method == "POST":
+        values, error = read_record_form(request.form, keep_mode=record["mode_id"], keep_map=record["map_id"])
+        if error:
+            flash(error, "error")
+            return redirect(url_for("learning_edit_record", record_id=record_id))
+        learning_db.update_record(record_id, **values)
+        flash(f"戦績を更新しました（{record_label(learning_db.get_record(record_id))}）", "info")
+        return redirect(url_for("learning_detail", loadout_id=record["loadout_id"]))
+
+    return render_template(
+        "learning_record_edit.html", **record_page_context(record),
+        modes=choice_options(learning_db.load_modes(), record["mode_id"], record["mode_name"]),
+        maps=choice_options(learning_db.load_maps(), record["map_id"], record["map_name"]),
+    )
+
+
+@app.route("/learning/records/<int:record_id>/delete", methods=["GET", "POST"])
+def learning_delete_record(record_id):
+    """GET は確認画面。確認画面の「削除する」ボタン（confirm=yes 付き）で送られたときだけ消す。"""
+    learning_tables()
+    record = learning_db.get_record(record_id)
+    if record is None:
+        abort(404)
+    if request.method == "POST" and request.form.get("confirm") == "yes":
+        learning_db.delete_record(record_id)
+        flash(f"戦績を 1 件削除しました（{record_label(record)}）", "info")
+        return redirect(url_for("learning_detail", loadout_id=record["loadout_id"]))
+    return render_template("learning_record_delete.html", **record_page_context(record))
 
 
 if __name__ == "__main__":

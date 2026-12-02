@@ -1,0 +1,13 @@
+{# 戦績の編集・削除画面の上に出す、カスタムの情報。渡す変数: heading, loadout, weapon, parts #}
+<header class="page-head">
+  <a class="text-link back" href="{{ url_for('learning_detail', loadout_id=loadout.id) }}">← 戦績の画面へ戻る</a>
+  <h1>{{ heading }}</h1>
+  <div class="loadout-parts big">
+    <span class="part"><em>武器</em>{{ weapon.name if weapon else '武器 ' ~ loadout.weapon_id }}</span>
+    {% for slot_label, name, slot in parts %}
+      <span class="part"><em>{{ slot_label }}</em>{{ name }}</span>
+    {% else %}
+      <span class="part"><em>-</em>アタッチメントなし</span>
+    {% endfor %}
+  </div>
+</header>

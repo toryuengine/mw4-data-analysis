@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}戦績の編集 | MW4 武器分析{% endblock %}
+{% block content %}
+{% set heading = '戦績の編集' %}
+{% include "_record_head.html" %}
+
+<div class="narrow">
+  <section class="panel">
+    <h2>{{ record.played_at.strftime('%Y/%m/%d %H:%M') }} の戦績</h2>
+    <form method="post" class="record-form">
+      {% set sel_result = 'win' if record.is_win == 1 else ('lose' if record.is_win == 0 else none) %}
+      {% set sel_mode = record.mode_id %}
+      {% set sel_map = record.map_id %}
+      {% set v_kills = record.kills %}
+      {% set v_deaths = record.deaths %}
+      {% set v_note = record.note %}
+      {% include "_record_fields.html" %}
+      <div class="button-row">
+        <a class="ghost-link" href="{{ url_for('learning_detail', loadout_id=loadout.id) }}">キャンセル</a>
+        <button type="submit" class="primary-button">変更を保存</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel danger-zone">
+    <div>
+      <b>この戦績を削除する</b>
+      <p class="hint">削除ボタンを押すと確認画面に進みます。</p>
+    </div>
+    <a class="danger-button" href="{{ url_for('learning_delete_record', record_id=record.id) }}">削除</a>
+  </section>
+</div>
+{% endblock %}

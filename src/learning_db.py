@@ -314,6 +314,53 @@ def list_records(loadout_id):
     return rows
 
 
+def get_record(record_id):
+    """戦績 1 件を返す（ゲームモード名・マップ名付き）。なければ None。"""
+    conn = connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute(
+            "SELECT m.id, m.loadout_id, m.kills, m.deaths, m.is_win, m.mode_id, gm.name AS mode_name, "
+            "       m.map_id, g.name AS map_name, m.note, m.played_at "
+            "FROM match_record m "
+            "LEFT JOIN game_mode gm ON gm.id = m.mode_id "
+            "LEFT JOIN game_map g ON g.id = m.map_id "
+            "WHERE m.id = %s",
+            (record_id,),
+        )
+        row = cursor.fetchone()
+    finally:
+        conn.close()
+    if row:
+        row["kd"] = kd_ratio(row["kills"], row["deaths"])
+    return row
+
+
+def update_record(record_id, kills, deaths, is_win=None, mode_id=None, map_id=None, note=None):
+    """戦績 1 件を書き換える（記録日時はそのまま）。
+
+    mode_id / map_id は is_active = 1 のもの、または今の戦績と同じもの（非表示にしたものでもそのまま残せる）。
+    """
+    current = get_record(record_id)
+    if current is None:
+        raise ValueError(f"戦績がありません: id {record_id}")
+    if mode_id is not None and mode_id != current["mode_id"] and mode_id not in {m["id"] for m in load_modes()}:
+        raise ValueError(f"選べないゲームモードです: id {mode_id!r}")
+    if map_id is not None and map_id != current["map_id"] and map_id not in {m["id"] for m in load_maps()}:
+        raise ValueError(f"選べないマップです: id {map_id!r}")
+    conn = connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE match_record SET kills = %s, deaths = %s, is_win = %s, mode_id = %s, map_id = %s, note = %s "
+            "WHERE id = %s",
+            (kills, deaths, None if is_win is None else int(bool(is_win)), mode_id, map_id, note or None, record_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def delete_record(record_id):
     """戦績を 1 件消す。消した戦績のカスタム id を返す（なければ None）。"""
     conn = connect()
