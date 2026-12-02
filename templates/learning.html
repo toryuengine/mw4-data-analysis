@@ -96,7 +96,7 @@
       {% for lo in loadouts %}
         <a class="loadout-card{% if exact and exact.id == lo.id %} is-exact{% endif %}" href="{{ url_for('learning_detail', loadout_id=lo.id) }}">
           <div class="loadout-parts">
-            {% if all_weapons %}<span class="part weapon-part">{{ lo.weapon_name }}</span>{% endif %}
+            <span class="part weapon-part">{{ lo.weapon_name }}</span>
             {% for slot_label, name, slot in lo.parts %}
               <span class="part{% if slot in selected %} is-hit{% endif %}"><em>{{ slot_label }}</em>{{ name }}</span>
             {% else %}
