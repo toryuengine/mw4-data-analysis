@@ -42,6 +42,11 @@
   </aside>
 
   <main class="content">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="notice {% if category == 'error' %}is-error{% else %}is-info{% endif %}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
     {% block content %}{% endblock %}
   </main>
 </div>

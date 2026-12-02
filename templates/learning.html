@@ -3,12 +3,102 @@
 {% block content %}
 <header class="page-head">
   <h1>学習</h1>
-  <p>準備中です。</p>
+  <p>試合で使ったカスタムを選んで、キルとデスを記録します。アタッチメントを選ぶと、それを含む過去のカスタムに絞り込まれます。</p>
 </header>
 
-<section class="panel empty-state">
-  <div class="empty-icon">📚</div>
-  <h2>このページは準備中です</h2>
-  <p>表示する内容は今後追加します。</p>
+{% if not weapon %}
+  <div class="notice">アタッチメントが登録されている武器がありません。</div>
+{% else %}
+
+<form method="get" class="panel form-panel" id="search-form">
+  <input type="hidden" name="prev_weapon" value="{{ weapon.id }}">
+  <div class="search-head">
+    <label class="field weapon-field">
+      <span>武器</span>
+      <select name="weapon" onchange="this.form.submit()">
+        {% for w in weapons %}
+          <option value="{{ w.id }}" {% if w.id == weapon.id %}selected{% endif %}>{{ w.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="search-meta">
+      <span class="picker-count">{{ selected|length }} / {{ max_attachments }} 個選択中</span>
+      <a class="text-link" href="{{ url_for('learning', weapon=weapon.id) }}">選択をクリア</a>
+    </div>
+  </div>
+
+  <div class="form-grid">
+    {% for slot in slots %}
+      <label class="field{% if slot in selected %} is-selected{% endif %}">
+        <span>{{ slot_labels.get(slot, slot) }}</span>
+        <select name="att_{{ slot }}" onchange="this.form.submit()">
+          <option value="">指定なし</option>
+          {% for ident, row in attachments[slot].items() %}
+            <option value="{{ ident }}" {% if selected.get(slot) == ident %}selected{% endif %}>{{ row.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    {% endfor %}
+  </div>
+  <noscript><button type="submit" class="primary-button">検索</button></noscript>
+</form>
+
+{# 選んだ組み合わせがまだ登録されていなければ、登録ボタンを出す #}
+<form method="post" action="{{ url_for('learning_new') }}" class="register-bar panel">
+  <input type="hidden" name="weapon" value="{{ weapon.id }}">
+  {% for slot, ident in selected.items() %}
+    <input type="hidden" name="att_{{ slot }}" value="{{ ident }}">
+  {% endfor %}
+  <div>
+    {% if exact %}
+      <b>この組み合わせは登録済みです</b>
+      <p class="hint">下の一覧の「{{ weapon.name }}」のカスタムから開けます。</p>
+    {% else %}
+      <b>選んだ組み合わせを新しいカスタムとして登録</b>
+      <p class="hint">
+        {% if selected %}{{ selected|length }} 個のアタッチメント{% else %}アタッチメントなし（素の {{ weapon.name }}）{% endif %}
+        で登録し、戦績の入力画面に進みます。
+      </p>
+    {% endif %}
+  </div>
+  {% if exact %}
+    <a class="primary-button" href="{{ url_for('learning_detail', loadout_id=exact.id) }}">戦績を入力する</a>
+  {% else %}
+    <button type="submit" class="primary-button">登録して戦績を入力</button>
+  {% endif %}
+</form>
+
+<section class="panel">
+  <h2>
+    過去のカスタム
+    <span class="muted">（{{ weapon.name }}・{{ loadouts|length }} 件{% if selected %}・選んだアタッチメントを含むもの{% endif %}）</span>
+  </h2>
+  {% if not loadouts %}
+    <div class="empty-inline">
+      {% if selected %}選んだアタッチメントを含むカスタムはまだありません。{% else %}この武器のカスタムはまだ登録されていません。{% endif %}
+    </div>
+  {% else %}
+    <div class="loadout-list">
+      {% for lo in loadouts %}
+        <a class="loadout-card{% if exact and exact.id == lo.id %} is-exact{% endif %}" href="{{ url_for('learning_detail', loadout_id=lo.id) }}">
+          <div class="loadout-parts">
+            {% for slot_label, name, slot in lo.parts %}
+              <span class="part{% if slot in selected %} is-hit{% endif %}"><em>{{ slot_label }}</em>{{ name }}</span>
+            {% else %}
+              <span class="part"><em>-</em>アタッチメントなし</span>
+            {% endfor %}
+          </div>
+          <div class="loadout-stats">
+            <div><span>試合</span><b>{{ lo.matches }}</b></div>
+            <div><span>キル</span><b>{{ lo.kills }}</b></div>
+            <div><span>デス</span><b>{{ lo.deaths }}</b></div>
+            <div><span>K/D</span><b class="kd {% if lo.matches %}{{ 'good' if lo.kd >= 1 else 'bad' }}{% endif %}">{{ '%.2f'|format(lo.kd) if lo.matches else '-' }}</b></div>
+            <div class="last"><span>最終</span><b>{{ lo.last_played.strftime('%m/%d %H:%M') if lo.last_played else '未記録' }}</b></div>
+          </div>
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
 </section>
+{% endif %}
 {% endblock %}

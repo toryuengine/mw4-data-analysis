@@ -14,19 +14,28 @@
 import os
 import sys
 import time
+from datetime import datetime
 
 import mysql.connector
-from flask import Flask, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, redirect, render_template, request, url_for
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
-from brute_force import SLOTS  # noqa: E402
-from custom_score import DEFAULT_MAX_COUNT, DEFAULT_TOP, rank_customs  # noqa: E402
+import learning_db  # noqa: E402
+from brute_force import SLOTS, load_rules  # noqa: E402
+from custom_score import DEFAULT_MAX_COUNT, DEFAULT_TOP, RULES_PATH, rank_customs  # noqa: E402
 from db import fetch_attachments, fetch_weapons  # noqa: E402
 from killtime import DEFAULT_HP, kill_time  # noqa: E402
 from standard_score import standard_scores  # noqa: E402
 from stat_catalog import DEFAULT_SELECTED, KILLTIME_DISTANCE, STAT_CATALOG, stat_value  # noqa: E402
 
 app = Flask(__name__)
+# flash メッセージ（「登録しました」など）に使う。ローカルで使う前提なので固定値でよい
+app.secret_key = os.getenv("FLASK_SECRET_KEY", "mw4-local")
+
+# 学習画面で最初に選ばれている武器
+LEARNING_DEFAULT_WEAPON = "HAN 86"
+# 1 つのカスタムに付けられるアタッチメントの最大数
+LEARNING_MAX_ATTACHMENTS = DEFAULT_MAX_COUNT
 
 # 左のメニュー: (URL の関数名, 表示名, アイコン名)
 MENU = [
@@ -128,7 +137,9 @@ def score_tint(score):
 
 @app.context_processor
 def common():
-    return {"menu": MENU, "active": request.endpoint}
+    # learning_detail なども「学習」を選択中にする
+    active = (request.endpoint or "").split("_")[0]
+    return {"menu": MENU, "active": active}
 
 
 def selected_stats(default):
@@ -266,9 +277,166 @@ def killtime():
 
 # ---------- 学習 ----------
 
+_learning_ready = False
+
+
+def learning_tables():
+    """学習用のテーブルを（最初の 1 回だけ）用意する。"""
+    global _learning_ready
+    if not _learning_ready:
+        learning_db.ensure_tables()
+        _learning_ready = True
+
+
+def weapons_with_attachments():
+    return [w for w in load_weapons() if load_attachments(w["id"])]
+
+
+def read_attachments(form, attachments, prefix="att_"):
+    """フォームから {スロット: ident} を読む（その武器にないものは無視）。"""
+    chosen = {}
+    for slot in SLOTS:
+        ident = form.get(f"{prefix}{slot}", type=int)
+        if slot in attachments and ident in attachments[slot]:
+            chosen[slot] = ident
+    return chosen
+
+
+def check_loadout(weapon_id, chosen):
+    """付けられないカスタムならその理由を返す。問題なければ None。"""
+    if len(chosen) > LEARNING_MAX_ATTACHMENTS:
+        return f"アタッチメントは {LEARNING_MAX_ATTACHMENTS} 個までです（{len(chosen)} 個選ばれています）"
+    unavailable, incompatible = load_rules(RULES_PATH, weapon_id)
+    for slot, ident in chosen.items():
+        if ident in unavailable.get(slot, set()):
+            return f"{slot}:{ident} は incompatible.json で付けられないアタッチメントです"
+    items = set(chosen.items())
+    for pair in incompatible:
+        if pair <= items:
+            a, b = sorted(pair)
+            return f"{a[0]}:{a[1]} と {b[0]}:{b[1]} は同時に付けられません（incompatible.json）"
+    return None
+
+
+def describe(loadout, attachments):
+    """カスタムのアタッチメントを [(スロット表示名, アタッチメント名, スロット), ...] にする。"""
+    return [
+        (SLOT_LABELS.get(slot, slot), attachments.get(slot, {}).get(ident, {}).get("name", f"#{ident}"), slot)
+        for slot in SLOTS if (ident := loadout["attachments"].get(slot)) is not None
+    ]
+
+
 @app.get("/learning")
 def learning():
-    return render_template("learning.html")
+    learning_tables()
+    weapon_rows = weapons_with_attachments()
+    if not weapon_rows:
+        return render_template("learning.html", weapons=[], weapon=None)
+
+    default = next((w for w in weapon_rows if w["name"] == LEARNING_DEFAULT_WEAPON), weapon_rows[0])
+    weapon_id = request.args.get("weapon", type=int)
+    weapon = next((w for w in weapon_rows if w["id"] == weapon_id), default)
+    attachments = load_attachments(weapon["id"])
+    slots = [s for s in SLOTS if s in attachments]
+
+    # 武器を変えたときは、前の武器で選んでいたアタッチメントを使わない
+    same_weapon = request.args.get("prev_weapon", type=int) == weapon["id"]
+    selected = read_attachments(request.args, attachments) if same_weapon else {}
+
+    loadouts = learning_db.search_loadouts(weapon["id"], selected)
+    exact = next((lo for lo in loadouts if lo["attachments"] == selected), None)
+    for lo in loadouts:
+        lo["parts"] = describe(lo, attachments)
+
+    return render_template(
+        "learning.html", weapons=weapon_rows, weapon=weapon, attachments=attachments, slots=slots,
+        slot_labels=SLOT_LABELS, selected=selected, loadouts=loadouts, exact=exact,
+        max_attachments=LEARNING_MAX_ATTACHMENTS,
+    )
+
+
+@app.post("/learning/new")
+def learning_new():
+    """選んだアタッチメントのカスタムを登録して（登録済みならそのまま）、戦績の入力画面へ。"""
+    learning_tables()
+    weapon_id = request.form.get("weapon", type=int)
+    weapon = next((w for w in weapons_with_attachments() if w["id"] == weapon_id), None)
+    if weapon is None:
+        abort(400)
+    attachments = load_attachments(weapon_id)
+    chosen = read_attachments(request.form, attachments)
+    problem = check_loadout(weapon_id, chosen)
+    if problem:
+        flash(problem, "error")
+        query = {f"att_{slot}": ident for slot, ident in chosen.items()}
+        return redirect(url_for("learning", weapon=weapon_id, prev_weapon=weapon_id, **query))
+    loadout_id, created = learning_db.find_or_create_loadout(weapon_id, chosen)
+    flash("カスタムを登録しました。戦績を入力してください。" if created else "登録済みのカスタムを開きました。", "info")
+    return redirect(url_for("learning_detail", loadout_id=loadout_id))
+
+
+@app.get("/learning/<int:loadout_id>")
+def learning_detail(loadout_id):
+    learning_tables()
+    loadout = learning_db.get_loadout(loadout_id)
+    if loadout is None:
+        abort(404)
+    weapon = next((w for w in load_weapons() if w["id"] == loadout["weapon_id"]), None)
+    attachments = load_attachments(loadout["weapon_id"])
+    records = learning_db.list_records(loadout_id)
+
+    summary = None
+    if records:
+        kills = [r["kills"] for r in records]
+        summary = {
+            "matches": len(records),
+            "kills": loadout["kills"],
+            "deaths": loadout["deaths"],
+            "kd": loadout["kd"],
+            "avg_kills": sum(kills) / len(kills),
+            "avg_deaths": loadout["deaths"] / len(records),
+            "best": max(kills),
+        }
+    # グラフ用（古い順）
+    chart = [{"kd": r["kd"], "kills": r["kills"], "deaths": r["deaths"],
+              "date": r["played_at"].strftime("%m/%d %H:%M")} for r in reversed(records)]
+    return render_template(
+        "learning_detail.html", loadout=loadout, weapon=weapon, parts=describe(loadout, attachments),
+        records=records, summary=summary, chart=chart, now=datetime.now().strftime("%Y-%m-%dT%H:%M"),
+    )
+
+
+@app.post("/learning/<int:loadout_id>/records")
+def learning_add_record(loadout_id):
+    learning_tables()
+    if learning_db.get_loadout(loadout_id) is None:
+        abort(404)
+    kills = request.form.get("kills", type=int)
+    deaths = request.form.get("deaths", type=int)
+    if kills is None or deaths is None or kills < 0 or deaths < 0:
+        flash("キルとデスは 0 以上の整数で入力してください", "error")
+        return redirect(url_for("learning_detail", loadout_id=loadout_id))
+    played_at = None
+    if request.form.get("played_at"):
+        try:
+            played_at = datetime.strptime(request.form["played_at"], "%Y-%m-%dT%H:%M")
+        except ValueError:
+            flash("日時の形式が正しくありません", "error")
+            return redirect(url_for("learning_detail", loadout_id=loadout_id))
+    note = (request.form.get("note") or "").strip()[:255]
+    learning_db.add_record(loadout_id, kills, deaths, note, played_at)
+    flash(f"戦績を追加しました（{kills} キル / {deaths} デス）", "info")
+    return redirect(url_for("learning_detail", loadout_id=loadout_id))
+
+
+@app.post("/learning/records/<int:record_id>/delete")
+def learning_delete_record(record_id):
+    learning_tables()
+    loadout_id = learning_db.delete_record(record_id)
+    if loadout_id is None:
+        abort(404)
+    flash("戦績を 1 件削除しました", "info")
+    return redirect(url_for("learning_detail", loadout_id=loadout_id))
 
 
 if __name__ == "__main__":

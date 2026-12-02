@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}戦績 | MW4 武器分析{% endblock %}
+{% block content %}
+<header class="page-head">
+  <a class="text-link back" href="{{ url_for('learning', weapon=loadout.weapon_id) }}">← カスタムの一覧へ</a>
+  <h1>{{ weapon.name if weapon else '武器 ' ~ loadout.weapon_id }} のカスタム</h1>
+  <div class="loadout-parts big">
+    {% for slot_label, name, slot in parts %}
+      <span class="part"><em>{{ slot_label }}</em>{{ name }}</span>
+    {% else %}
+      <span class="part"><em>-</em>アタッチメントなし</span>
+    {% endfor %}
+  </div>
+</header>
+
+<div class="detail-grid">
+  {# 戦績を書き込むエリア #}
+  <section class="panel">
+    <h2>戦績を追加</h2>
+    <form method="post" action="{{ url_for('learning_add_record', loadout_id=loadout.id) }}" class="record-form">
+      <div class="kd-inputs">
+        <label class="field big-number good">
+          <span>キル</span>
+          <input type="number" name="kills" min="0" max="999" required autofocus>
+        </label>
+        <label class="field big-number bad">
+          <span>デス</span>
+          <input type="number" name="deaths" min="0" max="999" required>
+        </label>
+      </div>
+      <label class="field">
+        <span>試合日時</span>
+        <input type="datetime-local" name="played_at" value="{{ now }}">
+      </label>
+      <label class="field">
+        <span>メモ（マップ・モードなど。任意）</span>
+        <input type="text" name="note" maxlength="255" placeholder="例：ドミネーション / 市街地">
+      </label>
+      <button type="submit" class="primary-button wide">戦績を追加</button>
+    </form>
+  </section>
+
+  {# これまでの戦績を確認するエリア #}
+  <section class="panel">
+    <h2>これまでの戦績</h2>
+    {% if not summary %}
+      <div class="empty-inline">まだ戦績がありません。左のフォームから追加してください。</div>
+    {% else %}
+      <div class="result-head">
+        <div class="stat-card"><span>試合数</span><b>{{ summary.matches }}</b></div>
+        <div class="stat-card"><span>K/D</span><b class="kd {{ 'good' if summary.kd >= 1 else 'bad' }}">{{ '%.2f'|format(summary.kd) }}</b></div>
+        <div class="stat-card"><span>合計キル / デス</span><b>{{ summary.kills }} <small>/ {{ summary.deaths }}</small></b></div>
+        <div class="stat-card"><span>平均キル / デス</span><b>{{ '%.1f'|format(summary.avg_kills) }} <small>/ {{ '%.1f'|format(summary.avg_deaths) }}</small></b></div>
+        <div class="stat-card"><span>最多キル</span><b>{{ summary.best }}</b></div>
+      </div>
+
+      {# 試合ごとのキル（緑）とデス（赤）。古い順に左から #}
+      {% set recent = chart[-30:] %}
+      {% set peak = [recent|map(attribute='kills')|max, recent|map(attribute='deaths')|max, 1]|max %}
+      <div class="kd-chart" role="img" aria-label="試合ごとのキルとデス">
+        {% for m in recent %}
+          <div class="kd-col" title="{{ m.date }}：{{ m.kills }} キル / {{ m.deaths }} デス（K/D {{ '%.2f'|format(m.kd) }}）">
+            <div class="bars">
+              <i class="bar good" style="height: {{ (m.kills / peak * 100)|round(1) }}%"></i>
+              <i class="bar bad" style="height: {{ (m.deaths / peak * 100)|round(1) }}%"></i>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+      <p class="hint">棒グラフは直近 {{ recent|length }} 試合（左が古い）。緑がキル、赤がデス。棒にカーソルを合わせると詳細が出ます。</p>
+
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr>
+              <th class="left">試合日時</th>
+              <th>キル</th>
+              <th>デス</th>
+              <th>K/D</th>
+              <th class="left">メモ</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in records %}
+            <tr>
+              <td class="left">{{ r.played_at.strftime('%Y/%m/%d %H:%M') }}</td>
+              <td>{{ r.kills }}</td>
+              <td>{{ r.deaths }}</td>
+              <td class="kd {{ 'good' if r.kd >= 1 else 'bad' }}">{{ '%.2f'|format(r.kd) }}</td>
+              <td class="left muted">{{ r.note or '' }}</td>
+              <td>
+                <form method="post" action="{{ url_for('learning_delete_record', record_id=r.id) }}"
+                      onsubmit="return confirm('この戦績を削除しますか？')">
+                  <button type="submit" class="icon-button" title="削除">✕</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
