@@ -371,6 +371,28 @@ input[type="text"], input[type="datetime-local"] {
 .kd-col .bar.bad { background: #f87171; opacity: .85; }
 .kd-col:hover .bar { filter: brightness(1.25); }
 
+.sub-head { margin: 18px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.mode-tag {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.map-tag {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(96, 165, 250, .14);
+  color: #93c5fd;
+  font-size: 12px;
+  font-weight: 600;
+}
+.split-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 16px; }
+
 .icon-button {
   width: 28px;
   height: 28px;

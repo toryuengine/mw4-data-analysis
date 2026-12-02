@@ -3,15 +3,34 @@
 テーブル（なければ ensure_tables() で作る）:
     loadout            一度使ったカスタム。武器とアタッチメントの組み合わせで 1 行
     loadout_attachment カスタムに付けたアタッチメント（スロットごとに 1 行）
-    match_record       試合ごとの戦績（キル・デス・メモ・日時）
+    match_record       試合ごとの戦績（キル・デス・ゲームモード・マップ・メモ・日時）
 
 アタッチメントは {スロット名: ident} の辞書で受け渡しする（brute_force.py の combinations と同じ形）。
 """
 
+import json
+import os
 from datetime import datetime
 
 from brute_force import SLOTS
-from db import connect
+from db import ROOT, connect
+
+# 戦績に記録するゲームモード（画面のプルダウンの選択肢）
+GAME_MODES = ["ドミネーション", "チームデスマッチ", "ハードポイント", "キルコンファーム"]
+
+# マップの選択肢はプロジェクト直下の maps.json に書く（["マップ名", ...]）
+MAPS_PATH = os.path.join(ROOT, "maps.json")
+
+
+def load_maps(path=MAPS_PATH):
+    """maps.json のマップ名のリストを返す（ファイルがなければ空）。"""
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        maps = json.load(f)
+    if not isinstance(maps, list) or not all(isinstance(m, str) for m in maps):
+        raise ValueError("maps.json はマップ名（文字列）の配列で書いてください")
+    return [m.strip() for m in maps if m.strip()]
 
 SCHEMA = [
     """
@@ -38,12 +57,21 @@ SCHEMA = [
         loadout_id INT NOT NULL COMMENT 'カスタムID',
         kills INT NOT NULL COMMENT 'キル数',
         deaths INT NOT NULL COMMENT 'デス数',
-        note VARCHAR(255) NULL COMMENT 'メモ（マップ・モードなど）',
+        game_mode VARCHAR(30) NULL COMMENT 'ゲームモード（GAME_MODES のどれか）',
+        map_name VARCHAR(50) NULL COMMENT 'マップ（maps.json のどれか）',
+        note VARCHAR(255) NULL COMMENT 'メモ',
         played_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '試合日時',
         KEY idx_match_loadout (loadout_id, played_at),
         CONSTRAINT fk_match_loadout FOREIGN KEY (loadout_id) REFERENCES loadout (id) ON DELETE CASCADE
     ) COMMENT='学習：試合ごとの戦績'
     """,
+]
+
+
+# match_record に後から追加した列（列名, 定義）。追加した順に並べる
+ADDED_COLUMNS = [
+    ("game_mode", "VARCHAR(30) NULL COMMENT 'ゲームモード（GAME_MODES のどれか）' AFTER deaths"),
+    ("map_name", "VARCHAR(50) NULL COMMENT 'マップ（maps.json のどれか）' AFTER game_mode"),
 ]
 
 
@@ -54,6 +82,15 @@ def ensure_tables():
         cursor = conn.cursor()
         for sql in SCHEMA:
             cursor.execute(sql)
+        # 後から追加した列は、古いテーブルにはここで足す
+        for column, definition in ADDED_COLUMNS:
+            cursor.execute(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'match_record' AND COLUMN_NAME = %s",
+                (column,),
+            )
+            if cursor.fetchone()[0] == 0:
+                cursor.execute(f"ALTER TABLE match_record ADD COLUMN {column} {definition}")
         conn.commit()
     finally:
         conn.close()
@@ -146,14 +183,23 @@ def get_loadout(loadout_id):
     return rows[0] if rows else None
 
 
-def add_record(loadout_id, kills, deaths, note=None, played_at=None):
-    """試合の戦績を 1 件追加する。"""
+def add_record(loadout_id, kills, deaths, game_mode=None, map_name=None, note=None, played_at=None):
+    """試合の戦績を 1 件追加する。
+
+    game_mode : GAME_MODES のどれか（それ以外は ValueError）
+    map_name  : maps.json のどれか（それ以外は ValueError）
+    """
+    if game_mode is not None and game_mode not in GAME_MODES:
+        raise ValueError(f"ゲームモードが正しくありません: {game_mode!r}")
+    if map_name is not None and map_name not in load_maps():
+        raise ValueError(f"マップが maps.json にありません: {map_name!r}")
     conn = connect()
     try:
         cursor = conn.cursor()
         cursor.execute(
-            "INSERT INTO match_record (loadout_id, kills, deaths, note, played_at) VALUES (%s, %s, %s, %s, %s)",
-            (loadout_id, kills, deaths, note or None, played_at or datetime.now()),
+            "INSERT INTO match_record (loadout_id, kills, deaths, game_mode, map_name, note, played_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            (loadout_id, kills, deaths, game_mode, map_name, note or None, played_at or datetime.now()),
         )
         conn.commit()
     finally:
@@ -166,7 +212,7 @@ def list_records(loadout_id):
     try:
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            "SELECT id, kills, deaths, note, played_at FROM match_record WHERE loadout_id = %s "
+            "SELECT id, kills, deaths, game_mode, map_name, note, played_at FROM match_record WHERE loadout_id = %s "
             "ORDER BY played_at DESC, id DESC",
             (loadout_id,),
         )

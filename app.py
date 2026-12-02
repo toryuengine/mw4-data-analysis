@@ -397,13 +397,38 @@ def learning_detail(loadout_id):
             "avg_deaths": loadout["deaths"] / len(records),
             "best": max(kills),
         }
+
+    maps = learning_db.load_maps()
+    mode_summary = group_summary(records, "game_mode", learning_db.GAME_MODES)
+    map_summary = group_summary(records, "map_name", maps)
+
+    # 前回選んだモード・マップを、次の入力の初期値にする
+    last_mode = records[0]["game_mode"] if records else None
+    last_map = records[0]["map_name"] if records else None
     # グラフ用（古い順）
     chart = [{"kd": r["kd"], "kills": r["kills"], "deaths": r["deaths"],
               "date": r["played_at"].strftime("%m/%d %H:%M")} for r in reversed(records)]
     return render_template(
         "learning_detail.html", loadout=loadout, weapon=weapon, parts=describe(loadout, attachments),
         records=records, summary=summary, chart=chart, now=datetime.now().strftime("%Y-%m-%dT%H:%M"),
+        game_modes=learning_db.GAME_MODES, last_mode=last_mode, mode_summary=mode_summary,
+        maps=maps, last_map=last_map, map_summary=map_summary,
     )
+
+
+def group_summary(records, key, order):
+    """戦績を key（game_mode / map_name）ごとに集計する。記録のあるものだけ、order の順で、未設定は最後。"""
+    groups = {}
+    for r in records:
+        g = groups.setdefault(r[key] or "未設定", {"matches": 0, "kills": 0, "deaths": 0})
+        g["matches"] += 1
+        g["kills"] += r["kills"]
+        g["deaths"] += r["deaths"]
+    names = [n for n in order if n in groups] + sorted(n for n in groups if n not in order and n != "未設定")
+    if "未設定" in groups:
+        names.append("未設定")
+    return [{"name": n, **groups[n], "kd": learning_db.kd_ratio(groups[n]["kills"], groups[n]["deaths"])}
+            for n in names]
 
 
 @app.post("/learning/<int:loadout_id>/records")
@@ -423,9 +448,19 @@ def learning_add_record(loadout_id):
         except ValueError:
             flash("日時の形式が正しくありません", "error")
             return redirect(url_for("learning_detail", loadout_id=loadout_id))
+    game_mode = request.form.get("game_mode")
+    if game_mode not in learning_db.GAME_MODES:
+        flash("ゲームモードを選んでください", "error")
+        return redirect(url_for("learning_detail", loadout_id=loadout_id))
+    maps = learning_db.load_maps()
+    map_name = request.form.get("map_name") or None
+    if maps and map_name not in maps:
+        flash("マップを選んでください", "error")
+        return redirect(url_for("learning_detail", loadout_id=loadout_id))
     note = (request.form.get("note") or "").strip()[:255]
-    learning_db.add_record(loadout_id, kills, deaths, note, played_at)
-    flash(f"戦績を追加しました（{kills} キル / {deaths} デス）", "info")
+    learning_db.add_record(loadout_id, kills, deaths, game_mode, map_name, note, played_at)
+    where = f"{game_mode}・{map_name}" if map_name else game_mode
+    flash(f"戦績を追加しました（{where}・{kills} キル / {deaths} デス）", "info")
     return redirect(url_for("learning_detail", loadout_id=loadout_id))
 
 
