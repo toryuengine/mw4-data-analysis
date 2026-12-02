@@ -1,18 +1,22 @@
-"""MW4 の武器・カスタムを画面で確認する（Streamlit）。
+"""MW4 の武器・カスタムをブラウザで確認する画面（Flask）。
 
-    .venv\\Scripts\\streamlit.exe run app.py
+    .venv\\Scripts\\python.exe app.py
+    → http://127.0.0.1:5000
 
-計算は src/ の関数をそのまま使う。ここは画面の部品と表の整形だけ。
-    - 武器比較      : 武器ごとの偏差値（main2.py と同じ計算）
-    - カスタム総当たり: rank_customs()（main5.py と同じ計算）
-    - キルタイム    : kill_time()（main3.py と同じ計算）
+計算は src/ の関数をそのまま使う。ここは URL ごとの処理と表の整形だけ。
+画面の見た目は templates/（HTML）と static/style.css。
+    /          武器比較（main2.py と同じ計算）
+    /customs   カスタム総当たり（main5.py と同じ計算）
+    /killtime  キルタイム（main3.py と同じ計算）
+    /learning  学習（準備中）
 """
 
 import os
 import sys
+import time
 
-import pandas as pd
-import streamlit as st
+import mysql.connector
+from flask import Flask, redirect, render_template, request, url_for
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
 from brute_force import SLOTS  # noqa: E402
@@ -22,195 +26,250 @@ from killtime import DEFAULT_HP, kill_time  # noqa: E402
 from standard_score import standard_scores  # noqa: E402
 from stat_catalog import DEFAULT_SELECTED, KILLTIME_DISTANCE, STAT_CATALOG, stat_value  # noqa: E402
 
+app = Flask(__name__)
+
+# 左のメニュー: (URL の関数名, 表示名, アイコン名)
+MENU = [
+    ("weapons", "武器比較", "chart"),
+    ("customs", "カスタム総当たり", "wrench"),
+    ("killtime", "キルタイム", "timer"),
+    ("learning", "学習", "book"),
+]
+
 SLOT_LABELS = {
     "muzzle": "マズル", "barrel": "バレル", "laser": "レーザー", "site": "サイト",
     "stock": "ストック", "underbarrel": "アンダーバレル", "ammo": "弾薬",
     "rear_grip": "リアグリップ", "magazine": "マガジン", "guard": "ガード",
 }
+
+# 項目を選ぶ画面で、番号をまとめて表示するグループ（stat_catalog.py の並びと同じ）
+STAT_GROUPS = [
+    ("バー", range(1, 6)),
+    ("連射・威力", range(6, 10)),
+    ("機動性", range(10, 18)),
+    ("射程・弾薬", range(18, 21)),
+    ("操作性", range(21, 27)),
+    ("命中率（エイム時）", range(27, 33)),
+    ("命中率（腰だめ撃ち）", range(33, 41)),
+    ("ダメージ", range(41, 44)),
+    ("キルタイム", range(44, 46)),
+]
+
 DISTANCES = [5, 10, 15, 20, 30, 40, 50]
+KILLTIME_MODES = {
+    "pure": "撃ち始めから",
+    "ads": "エイム開始から（ADS 込み）",
+    "sprint": "ダッシュ後から（ダッシュ硬直込み）",
+}
 
-st.set_page_config(page_title="MW4 武器分析", layout="wide")
+
+# ---------- キャッシュ（DB の値は 10 分、総当たりの結果は 50 件まで覚えておく） ----------
+
+CACHE_TTL = 600
+_cache = {}
+_rank_cache = {}
+RANK_CACHE_MAX = 50
 
 
-# ---------- データ取得（DB への問い合わせはキャッシュする） ----------
+def cached(key, func):
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < CACHE_TTL:
+        return hit[1]
+    value = func()
+    _cache[key] = (time.time(), value)
+    return value
 
-@st.cache_data(ttl=600)
+
 def load_weapons():
-    return fetch_weapons()
+    return cached("weapons", fetch_weapons)
 
 
-@st.cache_data(ttl=600)
 def load_attachments(weapon_id):
-    return fetch_attachments(weapon_id)
+    return cached(("attachments", weapon_id), lambda: fetch_attachments(weapon_id))
 
 
-@st.cache_data(show_spinner=False, max_entries=50)
-def run_rank(weapon_id, max_count, fixed_items, stats, top):
-    """rank_customs() の結果をキャッシュする（同じ条件なら再計算しない）。"""
-    return rank_customs(weapon_id, max_count=max_count, fixed=dict(fixed_items), stats=list(stats), top=top)
+def run_rank(weapon_id, max_count, fixed, stats, top):
+    """rank_customs() の結果を返す。同じ条件なら前の結果を使う。戻り値は (結果, 計算にかかった秒, キャッシュか)。"""
+    key = (weapon_id, max_count, tuple(sorted(fixed.items())), tuple(stats), top)
+    if key in _rank_cache:
+        result, seconds = _rank_cache[key]
+        return result, seconds, True
+    start = time.time()
+    result = rank_customs(weapon_id, max_count=max_count, fixed=fixed, stats=stats, top=top)
+    seconds = time.time() - start
+    if len(_rank_cache) >= RANK_CACHE_MAX:
+        _rank_cache.pop(next(iter(_rank_cache)))
+    _rank_cache[key] = (result, seconds)
+    return result, seconds, False
 
 
-# ---------- 部品 ----------
+# ---------- 画面で使う小さな関数 ----------
 
-def stat_label(n):
-    col, label, higher = STAT_CATALOG[n]
-    return f"{n} {label}（{'大' if higher else '小'}ほど良い）"
-
-
-def stat_picker(key, default):
-    return st.multiselect("偏差値を出す項目", list(STAT_CATALOG), default=default,
-                          format_func=stat_label, key=key)
-
-
+@app.template_filter("num")
 def fmt_value(v):
+    """値を表示用にする（100 以上は整数、それ以外は小数 2 桁まで）。"""
     if v is None:
-        return None
+        return "-"
     v = float(v)
-    return round(v) if abs(v) >= 100 else round(v, 2)
+    if abs(v) >= 100:
+        return f"{v:.0f}"
+    return f"{v:.2f}".rstrip("0").rstrip(".")
+
+
+@app.template_filter("tint")
+def score_tint(score):
+    """偏差値に合わせたセルの背景色（50 より上は緑、下は赤。離れるほど濃い）。"""
+    if score is None:
+        return ""
+    strength = min(abs(score - 50) / 25, 1) * 0.55
+    color = "34, 197, 94" if score >= 50 else "239, 68, 68"
+    return f"background-color: rgba({color}, {strength:.2f});"
+
+
+@app.context_processor
+def common():
+    return {"menu": MENU, "active": request.endpoint}
+
+
+def selected_stats(default):
+    """フォームで選んだ項目の番号。フォームを送っていなければ default。"""
+    if "submitted" not in request.args:
+        return list(default)
+    return [n for n in request.args.getlist("s", type=int) if n in STAT_CATALOG]
+
+
+def stat_groups():
+    return [(name, [(n, STAT_CATALOG[n]) for n in numbers if n in STAT_CATALOG]) for name, numbers in STAT_GROUPS]
+
+
+@app.errorhandler(mysql.connector.Error)
+def db_error(e):
+    return render_template("error.html", message=f"DB に接続できません: {e}"), 500
+
+
+@app.post("/reload")
+def reload():
+    """DB を読み直す（キャッシュを消す）。"""
+    _cache.clear()
+    _rank_cache.clear()
+    return redirect(request.referrer or url_for("weapons"))
 
 
 # ---------- 武器比較 ----------
 
-def page_weapons(weapons):
-    st.subheader("武器比較（偏差値）")
-    st.caption("50 が平均。高いほど良い（小さいほど良い項目は反転済み）。平均の高い順。")
-    numbers = stat_picker("weapons_stats", DEFAULT_SELECTED)
-    if not numbers:
-        st.info("項目を選んでください")
-        return
-    show_values = st.toggle("実際の値も表示する", value=False)
+@app.get("/")
+def weapons():
+    weapon_rows = load_weapons()
+    numbers = selected_stats(DEFAULT_SELECTED)
+    show_values = request.args.get("values") == "1"
 
-    rows = {w["name"]: {} for w in weapons}
-    for n in numbers:
-        col, label, higher = STAT_CATALOG[n]
-        values = [stat_value(w, col) for w in weapons]
-        scores = standard_scores(values, higher)
-        for w, v, s in zip(weapons, values, scores):
-            rows[w["name"]][label] = None if s is None else round(s, 1)
-            if show_values:
-                rows[w["name"]][f"{label}(値)"] = fmt_value(v)
+    columns = [STAT_CATALOG[n] for n in numbers]
+    cells = {w["id"]: [] for w in weapon_rows}
+    for col, _, higher in columns:
+        values = [stat_value(w, col) for w in weapon_rows]
+        for w, v, s in zip(weapon_rows, values, standard_scores(values, higher)):
+            cells[w["id"]].append({"value": v, "score": s})
 
-    df = pd.DataFrame.from_dict(rows, orient="index")
-    labels = [STAT_CATALOG[n][1] for n in numbers]
-    df.insert(0, "平均", df[labels].mean(axis=1, skipna=True).round(1))
-    df = df.sort_values("平均", ascending=False)
-    df.index.name = "武器"
-    st.dataframe(df, width="stretch", height=min(40 + 35 * len(df), 600))
-    if any(STAT_CATALOG[n][0] in ("ttk", "ttk_sprint") for n in numbers):
-        st.caption(f"キルタイムは {KILLTIME_DISTANCE}m・全弾胴体で計算")
+    rows = []
+    for w in weapon_rows:
+        scores = [c["score"] for c in cells[w["id"]] if c["score"] is not None]
+        rows.append({
+            "name": w["name"],
+            "average": sum(scores) / len(scores) if scores else None,
+            "cells": cells[w["id"]],
+        })
+    rows.sort(key=lambda r: -1 if r["average"] is None else r["average"], reverse=True)
+
+    uses_killtime = any(col in ("ttk", "ttk_sprint") for col, _, _ in columns)
+    return render_template(
+        "weapons.html", rows=rows, columns=columns, numbers=numbers, groups=stat_groups(),
+        show_values=show_values, weapon_count=len(weapon_rows),
+        killtime_note=f"キルタイムは {KILLTIME_DISTANCE}m・全弾胴体で計算" if uses_killtime else None,
+    )
 
 
 # ---------- カスタム総当たり ----------
 
-def page_customs(weapons):
-    st.subheader("カスタム総当たり")
-    st.caption("その武器の全組み合わせの中で偏差値を出し、選んだ項目の平均が高い順に表示する。")
+@app.get("/customs")
+def customs():
+    weapon_rows = [w for w in load_weapons() if load_attachments(w["id"])]
+    if not weapon_rows:
+        return render_template("customs.html", weapons=[], weapon=None)
 
-    with_att = [w for w in weapons if load_attachments(w["id"])]
-    if not with_att:
-        st.warning("アタッチメントが登録されている武器がありません")
-        return
-
-    c1, c2, c3 = st.columns([2, 1, 1])
-    weapon = c1.selectbox("武器", with_att, format_func=lambda w: f"{w['name']}（id {w['id']}）")
-    max_count = c2.number_input("最大セット数", 0, 10, DEFAULT_MAX_COUNT)
-    top = c3.number_input("表示件数", 1, 200, DEFAULT_TOP)
-    numbers = stat_picker("custom_stats", DEFAULT_SELECTED)
-
+    weapon_id = request.args.get("weapon", type=int)
+    weapon = next((w for w in weapon_rows if w["id"] == weapon_id), weapon_rows[0])
     attachments = load_attachments(weapon["id"])
+    slots = [s for s in SLOTS if s in attachments]
+
+    max_count = request.args.get("max", DEFAULT_MAX_COUNT, type=int)
+    top = request.args.get("top", DEFAULT_TOP, type=int)
+    numbers = selected_stats(DEFAULT_SELECTED)
+
+    # 武器を変えたときは、前の武器で選んでいた固定アタッチメントを使わない
+    same_weapon = request.args.get("prev_weapon", type=int) == weapon["id"]
     fixed = {}
-    with st.expander("必ず付けるアタッチメント（固定）"):
-        cols = st.columns(3)
-        for i, slot in enumerate(s for s in SLOTS if s in attachments):
-            options = [None] + list(attachments[slot])
-            ident = cols[i % 3].selectbox(
-                SLOT_LABELS.get(slot, slot), options, key=f"fixed_{weapon['id']}_{slot}",
-                format_func=lambda x, s=slot: "なし" if x is None else f"{x}: {attachments[s][x]['name']}",
-            )
-            if ident is not None:
+    if same_weapon:
+        for slot in slots:
+            ident = request.args.get(f"fixed_{slot}", type=int)
+            if ident in attachments[slot]:
                 fixed[slot] = ident
 
-    if not numbers:
-        st.info("項目を選んでください")
-        return
-    if not st.button("総当たりを実行", type="primary"):
-        return
+    result = error = None
+    seconds = from_cache = None
+    if "run" in request.args and same_weapon:
+        if not numbers:
+            error = "項目を 1 つ以上選んでください"
+        else:
+            try:
+                result, seconds, from_cache = run_rank(weapon["id"], max_count, fixed, numbers, top)
+            except ValueError as e:
+                error = str(e)
 
-    try:
-        with st.spinner("総当たり中…（武器によっては 1 分ほどかかります）"):
-            result = run_rank(weapon["id"], int(max_count), tuple(sorted(fixed.items())),
-                              tuple(numbers), int(top))
-    except ValueError as e:
-        st.error(str(e))
-        return
-
-    st.write(f"組み合わせ数: **{result['total']:,}** 通り")
-    rows = []
-    for r in result["results"]:
-        row = {"順位": r["rank"], "平均": round(r["average"], 1)}
-        for slot in SLOTS:
-            if slot in attachments:
-                att = r["attachments"].get(slot)
-                row[SLOT_LABELS.get(slot, slot)] = att[1] if att else ""
-        for col, label, _ in result["stats"]:
-            v, s = r["values"][col], r["scores"][col]
-            row[label] = None if s is None else f"{fmt_value(v)} ({s:.0f})"
-        rows.append(row)
-    st.dataframe(pd.DataFrame(rows).set_index("順位"), width="stretch")
-    st.caption("項目の列は「付けた後の値 (偏差値)」")
+    return render_template(
+        "customs.html", weapons=weapon_rows, weapon=weapon, attachments=attachments, slots=slots,
+        slot_labels=SLOT_LABELS, max_count=max_count, top=top, numbers=numbers, groups=stat_groups(),
+        fixed=fixed, result=result, error=error, seconds=seconds, from_cache=from_cache,
+    )
 
 
 # ---------- キルタイム ----------
 
-def page_killtime(weapons):
-    st.subheader("キルタイム（ミリ秒・全弾胴体）")
-    c1, c2 = st.columns([2, 1])
-    mode = c1.radio("どこから数えるか", ["撃ち始めから", "エイム開始から（ADS 込み）", "ダッシュ後から（ダッシュ硬直込み）"],
-                    horizontal=True)
-    hp = c2.number_input("HP", 1, 300, DEFAULT_HP)
-    include_ads = mode.startswith("エイム")
-    include_sprint = mode.startswith("ダッシュ")
+@app.get("/killtime")
+def killtime():
+    weapon_rows = load_weapons()
+    mode = request.args.get("mode", "pure")
+    if mode not in KILLTIME_MODES:
+        mode = "pure"
+    hp = max(1, request.args.get("hp", DEFAULT_HP, type=int))
 
-    ttk_rows, stk_rows = {}, {}
-    for w in weapons:
-        results = [kill_time(w, d, hp=hp, include_ads=include_ads, include_sprint=include_sprint) for d in DISTANCES]
-        name = w["name"] + ("" if "オート" in (w.get("fire_mode") or "") else " ※")
-        ttk_rows[name] = {f"{d}m": round(r["ttk"]) for d, r in zip(DISTANCES, results)}
-        ttk_rows[name]["平均"] = round(sum(r["ttk"] for r in results) / len(results))
-        stk_rows[name] = {f"{d}m": f"{r['damage']}x{r['stk']}" + ("" if r["enough_ammo"] else "*")
-                          for d, r in zip(DISTANCES, results)}
+    rows = []
+    for w in weapon_rows:
+        results = [kill_time(w, d, hp=hp, include_ads=mode == "ads", include_sprint=mode == "sprint")
+                   for d in DISTANCES]
+        rows.append({
+            "name": w["name"],
+            "auto": "オート" in (w.get("fire_mode") or ""),
+            "results": results,
+            "average": sum(r["ttk"] for r in results) / len(results),
+        })
+    rows.sort(key=lambda r: r["average"])
 
-    df = pd.DataFrame.from_dict(ttk_rows, orient="index").sort_values("平均")
-    df.index.name = "武器"
-    st.dataframe(df, width="stretch", height=min(40 + 35 * len(df), 600))
-    st.markdown("**1発のダメージ x 必要な弾数**")
-    stk = pd.DataFrame.from_dict(stk_rows, orient="index").loc[df.index]
-    st.dataframe(stk, width="stretch", height=min(40 + 35 * len(stk), 600))
-    st.caption("* … 1マガジンでは倒せない　※ … オート射撃がない武器（rpm どおりに撃ち続ける前提なので実際より速く出ることがある）")
+    # 色を付けるため、距離ごとに偏差値を出す（短いほど良い）
+    for i in range(len(DISTANCES)):
+        scores = standard_scores([r["results"][i]["ttk"] for r in rows], higher_is_better=False)
+        for r, s in zip(rows, scores):
+            r["results"][i]["score"] = s
 
-
-# ---------- 画面 ----------
-
-def main():
-    st.title("MW4 武器分析")
-    try:
-        weapons = load_weapons()
-    except Exception as e:  # DB に繋がらないとき
-        st.error(f"DB に接続できません: {e}")
-        st.stop()
-
-    if st.sidebar.button("DB を読み直す"):
-        st.cache_data.clear()
-        st.rerun()
-    st.sidebar.write(f"武器 {len(weapons)} 件")
-
-    tab1, tab2, tab3 = st.tabs(["武器比較", "カスタム総当たり", "キルタイム"])
-    with tab1:
-        page_weapons(weapons)
-    with tab2:
-        page_customs(weapons)
-    with tab3:
-        page_killtime(weapons)
+    return render_template("killtime.html", rows=rows, distances=DISTANCES, modes=KILLTIME_MODES,
+                           mode=mode, hp=hp)
 
 
-main()
+# ---------- 学習 ----------
+
+@app.get("/learning")
+def learning():
+    return render_template("learning.html")
+
+
+if __name__ == "__main__":
+    app.run(debug=True)

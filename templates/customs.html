@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}カスタム総当たり | MW4 武器分析{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1>カスタム総当たり</h1>
+  <p>その武器の全組み合わせの中で偏差値を出し、選んだ項目の平均が高い順に表示します。</p>
+</header>
+
+{% if not weapon %}
+  <div class="notice">アタッチメントが登録されている武器がありません。</div>
+{% else %}
+<form method="get" class="panel form-panel" id="custom-form">
+  <input type="hidden" name="prev_weapon" value="{{ weapon.id }}">
+  <div class="form-grid">
+    <label class="field">
+      <span>武器</span>
+      <select name="weapon" onchange="this.form.submit()">
+        {% for w in weapons %}
+          <option value="{{ w.id }}" {% if w.id == weapon.id %}selected{% endif %}>{{ w.name }}（id {{ w.id }}）</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>最大セット数</span>
+      <input type="number" name="max" min="0" max="10" value="{{ max_count }}">
+    </label>
+    <label class="field">
+      <span>表示件数</span>
+      <input type="number" name="top" min="1" max="200" value="{{ top }}">
+    </label>
+  </div>
+
+  {% set open_picker = not result %}
+  {% include "_stat_picker.html" %}
+
+  <details class="picker" {% if fixed %}open{% endif %}>
+    <summary>
+      <span>必ず付けるアタッチメント（固定）</span>
+      <span class="picker-count">{{ fixed|length }} 個</span>
+    </summary>
+    <div class="picker-body form-grid">
+      {% for slot in slots %}
+        <label class="field">
+          <span>{{ slot_labels.get(slot, slot) }}</span>
+          <select name="fixed_{{ slot }}">
+            <option value="">なし</option>
+            {% for ident, row in attachments[slot].items() %}
+              <option value="{{ ident }}" {% if fixed.get(slot) == ident %}selected{% endif %}>{{ ident }}: {{ row.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      {% endfor %}
+    </div>
+  </details>
+
+  <div class="form-row">
+    <span class="hint">武器によっては 1 分ほどかかります（HAN 86 は約 163 万通り）。</span>
+    <button type="submit" name="run" value="1" class="primary-button" data-loading="総当たり中…（武器によっては 1 分ほどかかります）">総当たりを実行</button>
+  </div>
+</form>
+
+{% if error %}
+  <div class="notice is-error">{{ error }}</div>
+{% endif %}
+
+{% if result %}
+<section class="panel">
+  <div class="result-head">
+    <div class="stat-card"><span>武器</span><b>{{ result.weapon.name }}</b></div>
+    <div class="stat-card"><span>組み合わせ数</span><b>{{ '{:,}'.format(result.total) }}</b></div>
+    <div class="stat-card"><span>1 位の平均</span><b>{{ '%.1f'|format(result.results[0].average) if result.results else '-' }}</b></div>
+    <div class="stat-card"><span>計算時間</span><b>{{ '%.1f'|format(seconds) }} 秒{% if from_cache %}<small>（前回の結果）</small>{% endif %}</b></div>
+  </div>
+  <div class="table-wrap">
+    <table class="data sortable">
+      <thead>
+        <tr>
+          <th>順位</th>
+          <th>平均</th>
+          {% for slot in slots %}<th class="left">{{ slot_labels.get(slot, slot) }}</th>{% endfor %}
+          {% for col, label, higher in result.stats %}<th title="{{ col }}">{{ label }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in result.results %}
+        <tr>
+          <td class="rank">{{ r.rank }}</td>
+          <td class="avg" style="{{ r.average|tint }}">{{ '%.1f'|format(r.average) }}</td>
+          {% for slot in slots %}
+            {% set att = r.attachments.get(slot) %}
+            <td class="left att">{% if att %}{{ att[1] }}{% else %}<span class="muted">—</span>{% endif %}</td>
+          {% endfor %}
+          {% for col, label, higher in result.stats %}
+            {% set s = r.scores[col] %}
+            <td style="{{ s|tint }}" data-sort="{{ s if s is not none else -1 }}">
+              {{ r['values'][col]|num }}<small>{{ '%.0f'|format(s) if s is not none else '-' }}</small>
+            </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">項目の列は「付けた後の値」と、その下の小さい数字が偏差値です。</p>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}MW4 武器分析{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+{% macro icon(name) -%}
+  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {%- if name == 'chart' -%}
+    <path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6"/><rect x="12" y="8" width="3" height="10"/><rect x="17" y="5" width="3" height="13"/>
+  {%- elif name == 'wrench' -%}
+    <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>
+  {%- elif name == 'timer' -%}
+    <circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/>
+  {%- elif name == 'book' -%}
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>
+  {%- elif name == 'refresh' -%}
+    <path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>
+  {%- endif -%}
+  </svg>
+{%- endmacro %}
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">MW4</span>
+      <span class="brand-text">武器分析</span>
+    </div>
+    <nav class="menu">
+      {% for endpoint, label, icon_name in menu %}
+        <a href="{{ url_for(endpoint) }}" class="menu-item{% if active == endpoint %} is-active{% endif %}">
+          {{ icon(icon_name) }}<span>{{ label }}</span>
+        </a>
+      {% endfor %}
+    </nav>
+    <form class="sidebar-foot" method="post" action="{{ url_for('reload') }}">
+      <button type="submit" class="ghost-button">{{ icon('refresh') }}<span>DB を読み直す</span></button>
+    </form>
+  </aside>
+
+  <main class="content">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<div class="loading" id="loading" hidden>
+  <div class="spinner"></div>
+  <p id="loading-text">計算中…</p>
+</div>
+
+<script>
+  // 表の見出しをクリックすると並べ替える
+  document.querySelectorAll("table.sortable").forEach(function (table) {
+    table.querySelectorAll("th").forEach(function (th, index) {
+      th.addEventListener("click", function () {
+        var body = table.tBodies[0];
+        var asc = th.dataset.order !== "asc";
+        table.querySelectorAll("th").forEach(function (h) { delete h.dataset.order; });
+        th.dataset.order = asc ? "asc" : "desc";
+        var rows = Array.from(body.rows);
+        rows.sort(function (a, b) {
+          var x = a.cells[index].dataset.sort || a.cells[index].textContent.trim();
+          var y = b.cells[index].dataset.sort || b.cells[index].textContent.trim();
+          var nx = parseFloat(x), ny = parseFloat(y);
+          var r = (!isNaN(nx) && !isNaN(ny)) ? nx - ny : x.localeCompare(y, "ja");
+          return asc ? r : -r;
+        });
+        rows.forEach(function (row) { body.appendChild(row); });
+      });
+    });
+  });
+
+  // data-loading を付けたボタンで送信したら、計算中の表示を出す
+  document.querySelectorAll("form").forEach(function (form) {
+    form.addEventListener("submit", function (e) {
+      var btn = e.submitter;
+      if (btn && btn.dataset.loading) {
+        document.getElementById("loading-text").textContent = btn.dataset.loading;
+        document.getElementById("loading").hidden = false;
+      }
+    });
+  });
+  window.addEventListener("pageshow", function () { document.getElementById("loading").hidden = true; });
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

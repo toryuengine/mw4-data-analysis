@@ -1,0 +1,23 @@
+{# 偏差値を出す項目を選ぶ部品。groups, numbers を渡して include する #}
+<details class="picker" {% if open_picker %}open{% endif %}>
+  <summary>
+    <span>偏差値を出す項目</span>
+    <span class="picker-count">{{ numbers|length }} 項目</span>
+  </summary>
+  <div class="picker-body">
+    {% for group_name, items in groups %}
+      <div class="picker-group">
+        <div class="picker-group-name">{{ group_name }}</div>
+        <div class="chips">
+          {% for n, (col, label, higher) in items %}
+            <label class="chip" title="{{ col }}：{{ '大きい' if higher else '小さい' }}ほど良い">
+              <input type="checkbox" name="s" value="{{ n }}" {% if n in numbers %}checked{% endif %}>
+              <span><b>{{ n }}</b> {{ label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+</details>
+<input type="hidden" name="submitted" value="1">

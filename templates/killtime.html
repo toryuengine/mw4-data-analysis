@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}キルタイム | MW4 武器分析{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1>キルタイム</h1>
+  <p>距離ごとのキルタイム（ミリ秒・全弾胴体・平均が短い順）。色は同じ距離の中での速さ（緑ほど速い）。</p>
+</header>
+
+<form method="get" class="panel form-panel">
+  <div class="form-row wrap">
+    <div class="segmented">
+      {% for key, label in modes.items() %}
+        <label>
+          <input type="radio" name="mode" value="{{ key }}" {% if key == mode %}checked{% endif %} onchange="this.form.submit()">
+          <span>{{ label }}</span>
+        </label>
+      {% endfor %}
+    </div>
+    <label class="field inline">
+      <span>HP</span>
+      <input type="number" name="hp" min="1" max="300" value="{{ hp }}">
+    </label>
+    <button type="submit" class="primary-button">表示する</button>
+  </div>
+</form>
+
+<section class="panel">
+  <h2>キルタイム（ms）</h2>
+  <div class="table-wrap">
+    <table class="data sortable">
+      <thead>
+        <tr>
+          <th class="left">武器</th>
+          {% for d in distances %}<th>{{ d }}m</th>{% endfor %}
+          <th>平均</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="left name">{{ r.name }}{% if not r.auto %} <span class="badge" title="オート射撃がない武器">セミ</span>{% endif %}</td>
+          {% for res in r.results %}
+            <td style="{{ res.score|tint }}" data-sort="{{ res.ttk }}">
+              {{ '%.0f'|format(res.ttk) }}{% if not res.enough_ammo %}<span class="mark" title="1マガジンでは倒せない">*</span>{% endif %}
+            </td>
+          {% endfor %}
+          <td class="avg" data-sort="{{ r.average }}">{{ '%.0f'|format(r.average) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel">
+  <h2>1 発のダメージ × 必要な弾数</h2>
+  <div class="table-wrap">
+    <table class="data">
+      <thead>
+        <tr>
+          <th class="left">武器</th>
+          {% for d in distances %}<th>{{ d }}m</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="left name">{{ r.name }}</td>
+          {% for res in r.results %}
+            <td>{{ res.damage }}<span class="muted">×</span>{{ res.stk }}{% if not res.enough_ammo %}<span class="mark">*</span>{% endif %}</td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">* … 1 マガジンでは倒せない ／ セミ … オート射撃がない武器（rpm どおりに撃ち続ける前提なので、実際より速く出ることがある）</p>
+</section>
+{% endblock %}

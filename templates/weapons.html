@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}武器比較 | MW4 武器分析{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1>武器比較</h1>
+  <p>選んだ項目の偏差値（50 が平均・高いほど良い）。小さいほど良い項目は反転済み。全 {{ weapon_count }} 武器。</p>
+</header>
+
+<form method="get" class="panel form-panel">
+  {% set open_picker = true %}
+  {% include "_stat_picker.html" %}
+  <div class="form-row">
+    <label class="switch">
+      <input type="checkbox" name="values" value="1" {% if show_values %}checked{% endif %}>
+      <span>実際の値も表示する</span>
+    </label>
+    <button type="submit" class="primary-button">表示する</button>
+  </div>
+</form>
+
+{% if not columns %}
+  <div class="notice">項目を 1 つ以上選んでください。</div>
+{% else %}
+<section class="panel">
+  <div class="table-wrap">
+    <table class="data sortable">
+      <thead>
+        <tr>
+          <th class="left">武器</th>
+          <th>平均</th>
+          {% for col, label, higher in columns %}
+            <th title="{{ col }}">{{ label }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td class="left name">{{ r.name }}</td>
+          <td class="avg" style="{{ r.average|tint }}" data-sort="{{ r.average if r.average is not none else -1 }}">
+            {{ '%.1f'|format(r.average) if r.average is not none else '-' }}
+          </td>
+          {% for c in r.cells %}
+            <td style="{{ c.score|tint }}" data-sort="{{ c.score if c.score is not none else -1 }}">
+              {{ '%.1f'|format(c.score) if c.score is not none else '-' }}
+              {% if show_values %}<small>{{ c.value|num }}</small>{% endif %}
+            </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">見出しをクリックすると並べ替えられます。{% if killtime_note %}{{ killtime_note }}。{% endif %}</p>
+</section>
+{% endif %}
+{% endblock %}
