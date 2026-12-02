@@ -33,6 +33,8 @@ app.secret_key = os.getenv("FLASK_SECRET_KEY", "mw4-local")
 
 # 学習画面で最初に選ばれている武器
 LEARNING_DEFAULT_WEAPON = "HAN 86"
+# 学習画面の武器のプルダウンで「すべての武器」を選んだときの値
+ALL_WEAPONS = "all"
 # 1 つのカスタムに付けられるアタッチメントの最大数
 LEARNING_MAX_ATTACHMENTS = DEFAULT_MAX_COUNT
 
@@ -330,7 +332,21 @@ def learning():
     learning_tables()
     weapon_rows = weapons_with_attachments()
     if not weapon_rows:
-        return render_template("learning.html", weapons=[], weapon=None)
+        return render_template("learning.html", weapons=[], weapon=None, all_weapons=False)
+
+    names ={w["id"]: w["name"] for w in load_weapons()}
+
+    # 「すべての武器」: アタッチメントは武器ごとに違うので、絞り込みと登録はしない
+    if request.args.get("weapon") == ALL_WEAPONS:
+        loadouts = learning_db.search_loadouts(None, {})
+        for lo in loadouts:
+            lo["parts"] = describe(lo, load_attachments(lo["weapon_id"]))
+            lo["weapon_name"] = names.get(lo["weapon_id"], f"武器 {lo['weapon_id']}")
+        return render_template(
+            "learning.html", weapons=weapon_rows, weapon=None, all_weapons=True, attachments={}, slots=[],
+            slot_labels=SLOT_LABELS, selected={}, loadouts=loadouts, exact=None,
+            max_attachments=LEARNING_MAX_ATTACHMENTS, all_value=ALL_WEAPONS,
+        )
 
     default = next((w for w in weapon_rows if w["name"] == LEARNING_DEFAULT_WEAPON), weapon_rows[0])
     weapon_id = request.args.get("weapon", type=int)
@@ -346,11 +362,12 @@ def learning():
     exact = next((lo for lo in loadouts if lo["attachments"] == selected), None)
     for lo in loadouts:
         lo["parts"] = describe(lo, attachments)
+        lo["weapon_name"] = weapon["name"]
 
     return render_template(
-        "learning.html", weapons=weapon_rows, weapon=weapon, attachments=attachments, slots=slots,
-        slot_labels=SLOT_LABELS, selected=selected, loadouts=loadouts, exact=exact,
-        max_attachments=LEARNING_MAX_ATTACHMENTS,
+        "learning.html", weapons=weapon_rows, weapon=weapon, all_weapons=False, attachments=attachments,
+        slots=slots, slot_labels=SLOT_LABELS, selected=selected, loadouts=loadouts, exact=exact,
+        max_attachments=LEARNING_MAX_ATTACHMENTS, all_value=ALL_WEAPONS,
     )
 
 

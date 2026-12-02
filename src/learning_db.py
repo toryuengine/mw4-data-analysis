@@ -240,12 +240,16 @@ def _summaries(cursor, where, params):
 def search_loadouts(weapon_id, selected):
     """その武器のカスタムのうち、selected のアタッチメントをすべて含むものを返す（部分一致）。
 
-    selected が空なら、その武器のカスタムを全部返す。最後に使った順（未使用は登録の新しい順で後ろ）。
+    weapon_id が None なら全武器のカスタムが対象。
+    selected が空なら、対象のカスタムを全部返す。最後に使った順（未使用は登録の新しい順で後ろ）。
     """
     conn = connect()
     try:
         cursor = conn.cursor(dictionary=True)
-        loadouts = _summaries(cursor, "l.weapon_id = %s", (weapon_id,))
+        if weapon_id is None:
+            loadouts = _summaries(cursor, "1 = 1", ())
+        else:
+            loadouts = _summaries(cursor, "l.weapon_id = %s", (weapon_id,))
     finally:
         conn.close()
     matched = [lo for lo in loadouts

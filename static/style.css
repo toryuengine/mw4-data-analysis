@@ -324,6 +324,7 @@ a.primary-button { display: inline-block; text-decoration: none; }
 }
 .part em { font-style: normal; color: var(--muted); font-size: 11px; }
 .part.is-hit { border-color: var(--accent); color: var(--accent); }
+.part.weapon-part { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 700; }
 .loadout-parts.big .part { font-size: 14px; padding: 6px 12px; }
 
 .loadout-stats { display: flex; gap: 18px; flex: 0 0 auto; text-align: right; }
