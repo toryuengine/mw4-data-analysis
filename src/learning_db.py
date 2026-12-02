@@ -3,34 +3,32 @@
 テーブル（なければ ensure_tables() で作る）:
     loadout            一度使ったカスタム。武器とアタッチメントの組み合わせで 1 行
     loadout_attachment カスタムに付けたアタッチメント（スロットごとに 1 行）
+    game_map           マップの一覧。is_active フラグが 1 のものだけプルダウンに出す
     match_record       試合ごとの戦績（キル・デス・ゲームモード・マップ・メモ・日時）
 
 アタッチメントは {スロット名: ident} の辞書で受け渡しする（brute_force.py の combinations と同じ形）。
+
+マップの表示・非表示は game_map.is_active で切り替える（行は消さない。過去の戦績のマップ名は残る）:
+    UPDATE game_map SET is_active = 0 WHERE name = 'カフェ';   -- プルダウンに出さない
+    UPDATE game_map SET is_active = 1 WHERE name = 'カフェ';   -- また出す
+    INSERT INTO game_map (name, sort_order) VALUES ('新マップ', 21);  -- 追加
 """
 
-import json
-import os
 from datetime import datetime
 
 from brute_force import SLOTS
-from db import ROOT, connect
+from db import connect
 
 # 戦績に記録するゲームモード（画面のプルダウンの選択肢）
 GAME_MODES = ["ドミネーション", "チームデスマッチ", "ハードポイント", "キルコンファーム"]
 
-# マップの選択肢はプロジェクト直下の maps.json に書く（["マップ名", ...]）
-MAPS_PATH = os.path.join(ROOT, "maps.json")
-
-
-def load_maps(path=MAPS_PATH):
-    """maps.json のマップ名のリストを返す（ファイルがなければ空）。"""
-    if not os.path.exists(path):
-        return []
-    with open(path, encoding="utf-8") as f:
-        maps = json.load(f)
-    if not isinstance(maps, list) or not all(isinstance(m, str) for m in maps):
-        raise ValueError("maps.json はマップ名（文字列）の配列で書いてください")
-    return [m.strip() for m in maps if m.strip()]
+# game_map テーブルを初めて作ったときに登録するマップ（この順でプルダウンに並ぶ）
+DEFAULT_MAPS = [
+    "カフェ", "キャシェット", "キャニオン", "キルブロック", "コール",
+    "シップメント", "シュートハウス", "スマグラー", "セントリー", "トランジット213",
+    "ニューヨーク", "ノーティカル", "バックスタブ", "ミューニション", "ムンバイ",
+    "ライブラリ", "リアクター U92", "リチウム", "ルーフトップ", "ロータス",
+]
 
 SCHEMA = [
     """
@@ -52,46 +50,97 @@ SCHEMA = [
     ) COMMENT='学習：カスタムに付けたアタッチメント'
     """,
     """
+    CREATE TABLE IF NOT EXISTS game_map (
+        id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(50) NOT NULL COMMENT 'マップ名',
+        is_active TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1: プルダウンに出す / 0: 出さない',
+        sort_order INT NOT NULL DEFAULT 0 COMMENT 'プルダウンの並び順（小さいほど上）',
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '登録日時',
+        UNIQUE KEY uq_game_map_name (name)
+    ) COMMENT='学習：マップの一覧'
+    """,
+    """
     CREATE TABLE IF NOT EXISTS match_record (
         id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
         loadout_id INT NOT NULL COMMENT 'カスタムID',
         kills INT NOT NULL COMMENT 'キル数',
         deaths INT NOT NULL COMMENT 'デス数',
         game_mode VARCHAR(30) NULL COMMENT 'ゲームモード（GAME_MODES のどれか）',
-        map_name VARCHAR(50) NULL COMMENT 'マップ（maps.json のどれか）',
+        map_id INT NULL COMMENT 'マップID（game_map.id）',
         note VARCHAR(255) NULL COMMENT 'メモ',
         played_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '試合日時',
         KEY idx_match_loadout (loadout_id, played_at),
-        CONSTRAINT fk_match_loadout FOREIGN KEY (loadout_id) REFERENCES loadout (id) ON DELETE CASCADE
+        CONSTRAINT fk_match_loadout FOREIGN KEY (loadout_id) REFERENCES loadout (id) ON DELETE CASCADE,
+        CONSTRAINT fk_match_map FOREIGN KEY (map_id) REFERENCES game_map (id)
     ) COMMENT='学習：試合ごとの戦績'
     """,
 ]
 
 
-# match_record に後から追加した列（列名, 定義）。追加した順に並べる
+# match_record に後から追加した列（列名, ALTER TABLE ... ADD に続ける定義）。追加した順に並べる
 ADDED_COLUMNS = [
-    ("game_mode", "VARCHAR(30) NULL COMMENT 'ゲームモード（GAME_MODES のどれか）' AFTER deaths"),
-    ("map_name", "VARCHAR(50) NULL COMMENT 'マップ（maps.json のどれか）' AFTER game_mode"),
+    ("game_mode", "COLUMN game_mode VARCHAR(30) NULL COMMENT 'ゲームモード（GAME_MODES のどれか）' AFTER deaths"),
+    ("map_id", "COLUMN map_id INT NULL COMMENT 'マップID（game_map.id）' AFTER game_mode, "
+               "ADD CONSTRAINT fk_match_map FOREIGN KEY (map_id) REFERENCES game_map (id)"),
 ]
 
 
+def _has_column(cursor, table, column):
+    cursor.execute(
+        "SELECT COUNT(*) FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = %s AND COLUMN_NAME = %s",
+        (table, column),
+    )
+    return cursor.fetchone()[0] > 0
+
+
 def ensure_tables():
-    """学習用のテーブルがなければ作る。"""
+    """学習用のテーブルがなければ作る。game_map が空なら DEFAULT_MAPS を登録する。"""
     conn = connect()
     try:
         cursor = conn.cursor()
         for sql in SCHEMA:
             cursor.execute(sql)
+
+        cursor.execute("SELECT COUNT(*) FROM game_map")
+        if cursor.fetchone()[0] == 0:
+            cursor.executemany(
+                "INSERT INTO game_map (name, sort_order) VALUES (%s, %s)",
+                [(name, n) for n, name in enumerate(DEFAULT_MAPS, start=1)],
+            )
+
         # 後から追加した列は、古いテーブルにはここで足す
         for column, definition in ADDED_COLUMNS:
+            if not _has_column(cursor, "match_record", column):
+                cursor.execute(f"ALTER TABLE match_record ADD {definition}")
+
+        # 以前の map_name（マップ名の文字列）列が残っていれば、map_id に移してから消す
+        if _has_column(cursor, "match_record", "map_name"):
             cursor.execute(
-                "SELECT COUNT(*) FROM information_schema.COLUMNS "
-                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'match_record' AND COLUMN_NAME = %s",
-                (column,),
+                "INSERT IGNORE INTO game_map (name, is_active, sort_order) "
+                "SELECT DISTINCT map_name, 0, 999 FROM match_record WHERE map_name IS NOT NULL"
             )
-            if cursor.fetchone()[0] == 0:
-                cursor.execute(f"ALTER TABLE match_record ADD COLUMN {column} {definition}")
+            cursor.execute(
+                "UPDATE match_record m JOIN game_map g ON g.name = m.map_name "
+                "SET m.map_id = g.id WHERE m.map_name IS NOT NULL"
+            )
+            cursor.execute("ALTER TABLE match_record DROP COLUMN map_name")
         conn.commit()
+    finally:
+        conn.close()
+
+
+def load_maps(active_only=True):
+    """マップの一覧 [{id, name, is_active, sort_order}, ...] を並び順で返す。
+
+    active_only=True なら is_active = 1 のもの（プルダウンに出すもの）だけ。
+    """
+    conn = connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        where = "WHERE is_active = 1" if active_only else ""
+        cursor.execute(f"SELECT id, name, is_active, sort_order FROM game_map {where} ORDER BY sort_order, id")
+        return cursor.fetchall()
     finally:
         conn.close()
 
@@ -183,23 +232,23 @@ def get_loadout(loadout_id):
     return rows[0] if rows else None
 
 
-def add_record(loadout_id, kills, deaths, game_mode=None, map_name=None, note=None, played_at=None):
+def add_record(loadout_id, kills, deaths, game_mode=None, map_id=None, note=None, played_at=None):
     """試合の戦績を 1 件追加する。
 
     game_mode : GAME_MODES のどれか（それ以外は ValueError）
-    map_name  : maps.json のどれか（それ以外は ValueError）
+    map_id    : game_map の id。is_active = 1 のマップだけ（それ以外は ValueError）
     """
     if game_mode is not None and game_mode not in GAME_MODES:
         raise ValueError(f"ゲームモードが正しくありません: {game_mode!r}")
-    if map_name is not None and map_name not in load_maps():
-        raise ValueError(f"マップが maps.json にありません: {map_name!r}")
+    if map_id is not None and map_id not in {m["id"] for m in load_maps()}:
+        raise ValueError(f"選べないマップです: id {map_id!r}")
     conn = connect()
     try:
         cursor = conn.cursor()
         cursor.execute(
-            "INSERT INTO match_record (loadout_id, kills, deaths, game_mode, map_name, note, played_at) "
+            "INSERT INTO match_record (loadout_id, kills, deaths, game_mode, map_id, note, played_at) "
             "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            (loadout_id, kills, deaths, game_mode, map_name, note or None, played_at or datetime.now()),
+            (loadout_id, kills, deaths, game_mode, map_id, note or None, played_at or datetime.now()),
         )
         conn.commit()
     finally:
@@ -212,8 +261,9 @@ def list_records(loadout_id):
     try:
         cursor = conn.cursor(dictionary=True)
         cursor.execute(
-            "SELECT id, kills, deaths, game_mode, map_name, note, played_at FROM match_record WHERE loadout_id = %s "
-            "ORDER BY played_at DESC, id DESC",
+            "SELECT m.id, m.kills, m.deaths, m.game_mode, m.map_id, g.name AS map_name, m.note, m.played_at "
+            "FROM match_record m LEFT JOIN game_map g ON g.id = m.map_id WHERE m.loadout_id = %s "
+            "ORDER BY m.played_at DESC, m.id DESC",
             (loadout_id,),
         )
         rows = cursor.fetchall()

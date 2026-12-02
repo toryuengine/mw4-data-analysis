@@ -39,16 +39,17 @@
       </label>
       <label class="field">
         <span>マップ</span>
+        {% set map_ids = maps|map(attribute='id')|list %}
         {% if maps %}
-          <select name="map_name" required>
-            <option value="" disabled {% if last_map not in maps %}selected{% endif %}>選んでください</option>
+          <select name="map_id" required>
+            <option value="" disabled {% if last_map not in map_ids %}selected{% endif %}>選んでください</option>
             {% for m in maps %}
-              <option value="{{ m }}" {% if m == last_map %}selected{% endif %}>{{ m }}</option>
+              <option value="{{ m.id }}" {% if m.id == last_map %}selected{% endif %}>{{ m.name }}</option>
             {% endfor %}
           </select>
         {% else %}
-          <select disabled><option>maps.json にマップ名がありません</option></select>
-          <small class="hint">プロジェクト直下の maps.json に ["マップ名", ...] の形で書くと選べるようになります。</small>
+          <select disabled><option>選べるマップがありません</option></select>
+          <small class="hint">game_map テーブルで is_active = 1 のマップがプルダウンに出ます。</small>
         {% endif %}
       </label>
       <label class="field">
