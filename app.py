@@ -394,6 +394,26 @@ def learning_new():
     return redirect(url_for("learning_detail", loadout_id=loadout_id))
 
 
+@app.post("/learning/<int:loadout_id>/favorite")
+def learning_favorite(loadout_id):
+    """学習画面の ★ ボタン。on=1 でお気に入りに入れ、on=0 で外す。
+
+    画面の JavaScript から送られたとき（X-Requested-With: fetch）は JSON を返し、画面は移らない。
+    """
+    learning_tables()
+    on = request.form.get("on") == "1"
+    if not learning_db.set_favorite(loadout_id, on):
+        abort(404)
+    if request.headers.get("X-Requested-With") == "fetch":
+        return {"favorite": on}
+    flash("お気に入りに登録しました。" if on else "お気に入りから外しました。", "info")
+    # 戻り先は同じサイトの中だけ（外のサイトに飛ばさない）
+    back = request.form.get("next") or ""
+    if not back.startswith("/") or back.startswith("//"):
+        back = url_for("learning")
+    return redirect(back)
+
+
 @app.get("/learning/<int:loadout_id>")
 def learning_detail(loadout_id):
     learning_tables()

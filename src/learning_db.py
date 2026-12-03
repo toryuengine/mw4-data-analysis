@@ -1,7 +1,7 @@
 """学習画面のデータ（一度使ったカスタムと、試合ごとのキル・デス）を DB に保存・検索する。
 
 テーブル（なければ ensure_tables() で作る）:
-    loadout            一度使ったカスタム。武器とアタッチメントの組み合わせで 1 行
+    loadout            一度使ったカスタム。武器とアタッチメントの組み合わせで 1 行（is_favorite: お気に入りの ★）
     loadout_attachment カスタムに付けたアタッチメント（スロットごとに 1 行）
     game_mode          ゲームモードの一覧。is_active フラグが 1 のものだけプルダウンに出す
     game_map           マップの一覧。is_active フラグが 1 のものだけプルダウンに出す
@@ -53,6 +53,7 @@ SCHEMA = [
         id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
         weapon_id INT NOT NULL COMMENT '武器ID',
         signature VARCHAR(255) NOT NULL COMMENT 'アタッチメントの組み合わせ（slot:ident を | でつなぐ）',
+        is_favorite TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1: お気に入り（学習画面の ★）',
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '登録日時',
         UNIQUE KEY uq_loadout (weapon_id, signature)
     ) COMMENT='学習：一度使ったカスタム'
@@ -86,13 +87,15 @@ SCHEMA = [
     """,
 ]
 
-# match_record に後から追加した列（列名, ALTER TABLE ... ADD に続ける定義）。追加した順に並べる
+# 後から追加した列（テーブル, 列名, ALTER TABLE ... ADD に続ける定義）。追加した順に並べる
 ADDED_COLUMNS = [
-    ("mode_id", "COLUMN mode_id INT NULL COMMENT 'ゲームモードID（game_mode.id）' AFTER deaths, "
+    ("match_record", "mode_id", "COLUMN mode_id INT NULL COMMENT 'ゲームモードID（game_mode.id）' AFTER deaths, "
                 "ADD CONSTRAINT fk_match_mode FOREIGN KEY (mode_id) REFERENCES game_mode (id)"),
-    ("map_id", "COLUMN map_id INT NULL COMMENT 'マップID（game_map.id）' AFTER mode_id, "
+    ("match_record", "map_id", "COLUMN map_id INT NULL COMMENT 'マップID（game_map.id）' AFTER mode_id, "
                "ADD CONSTRAINT fk_match_map FOREIGN KEY (map_id) REFERENCES game_map (id)"),
-    ("is_win", "COLUMN is_win TINYINT(1) NULL COMMENT '勝敗（1: 勝ち / 0: 負け）' AFTER deaths"),
+    ("match_record", "is_win", "COLUMN is_win TINYINT(1) NULL COMMENT '勝敗（1: 勝ち / 0: 負け）' AFTER deaths"),
+    ("loadout", "is_favorite",
+     "COLUMN is_favorite TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1: お気に入り（学習画面の ★）' AFTER signature"),
 ]
 
 # 以前は名前の文字列で持っていた列: (古い列, 選択肢のテーブル, 新しい id の列)
@@ -128,9 +131,9 @@ def ensure_tables():
                 )
 
         # 後から追加した列は、古いテーブルにはここで足す
-        for column, definition in ADDED_COLUMNS:
-            if not _has_column(cursor, "match_record", column):
-                cursor.execute(f"ALTER TABLE match_record ADD {definition}")
+        for table, column, definition in ADDED_COLUMNS:
+            if not _has_column(cursor, table, column):
+                cursor.execute(f"ALTER TABLE {table} ADD {definition}")
 
         # 名前の文字列で持っていた古い列が残っていれば、id の列に移してから消す
         # （選択肢にない名前は is_active = 0 で選択肢のテーブルに足す）
@@ -250,9 +253,25 @@ def merge_loadout(source_id, target_id):
             raise ValueError(f"まとめる先のカスタムがありません: id {target_id}")
         cursor.execute("UPDATE match_record SET loadout_id = %s WHERE loadout_id = %s", (target_id, source_id))
         moved = cursor.rowcount
+        # まとめる元がお気に入りなら、まとめた先もお気に入りにする
+        cursor.execute("UPDATE loadout t JOIN loadout s ON s.id = %s SET t.is_favorite = 1 "
+                       "WHERE t.id = %s AND s.is_favorite = 1", (source_id, target_id))
         cursor.execute("DELETE FROM loadout WHERE id = %s", (source_id,))
         conn.commit()
         return moved
+    finally:
+        conn.close()
+
+
+def set_favorite(loadout_id, on):
+    """カスタムをお気に入りに入れる（on=True）・外す（on=False）。カスタムがあれば True。"""
+    conn = connect()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE loadout SET is_favorite = %s WHERE id = %s", (1 if on else 0, loadout_id))
+        conn.commit()
+        cursor.execute("SELECT COUNT(*) FROM loadout WHERE id = %s", (loadout_id,))
+        return cursor.fetchone()[0] > 0
     finally:
         conn.close()
 
@@ -273,7 +292,7 @@ def _summaries(cursor, where, params):
     """カスタムの一覧を、戦績の合計付きで返す。"""
     cursor.execute(
         f"""
-        SELECT l.id, l.weapon_id, l.created_at,
+        SELECT l.id, l.weapon_id, l.is_favorite, l.created_at,
                COUNT(m.id) AS matches,
                COALESCE(SUM(m.kills), 0) AS kills,
                COALESCE(SUM(m.deaths), 0) AS deaths,
@@ -283,7 +302,7 @@ def _summaries(cursor, where, params):
         FROM loadout l
         LEFT JOIN match_record m ON m.loadout_id = l.id
         WHERE {where}
-        GROUP BY l.id, l.weapon_id, l.created_at
+        GROUP BY l.id, l.weapon_id, l.is_favorite, l.created_at
         """,
         params,
     )
@@ -308,7 +327,8 @@ def search_loadouts(weapon_id, selected):
     """その武器のカスタムのうち、selected のアタッチメントをすべて含むものを返す（部分一致）。
 
     weapon_id が None なら全武器のカスタムが対象。
-    selected が空なら、対象のカスタムを全部返す。最後に使った順（未使用は登録の新しい順で後ろ）。
+    selected が空なら、対象のカスタムを全部返す。お気に入りが先で、その中は最後に使った順
+    （未使用は登録の新しい順で後ろ）。
     """
     conn = connect()
     try:
@@ -321,7 +341,7 @@ def search_loadouts(weapon_id, selected):
         conn.close()
     matched = [lo for lo in loadouts
                if all(lo["attachments"].get(slot) == ident for slot, ident in selected.items())]
-    matched.sort(key=lambda lo: (lo["last_played"] or datetime.min, lo["created_at"]), reverse=True)
+    matched.sort(key=lambda lo: (lo["is_favorite"], lo["last_played"] or datetime.min, lo["created_at"]), reverse=True)
     return matched
 
 

@@ -309,6 +309,35 @@ a.primary-button { display: inline-block; text-decoration: none; }
 }
 .loadout-card:hover { border-color: var(--accent); transform: translateY(-1px); }
 .loadout-card.is-exact { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.loadout-card.is-favorite { border-color: rgba(245, 165, 36, .45); }
+
+/* お気に入りの ★ ボタン（カードの一番左）と、残りの部分のリンク */
+.fav-form { margin: 0; flex: 0 0 auto; }
+.fav-button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
+}
+.fav-button:hover { color: var(--accent); border-color: var(--accent); }
+.fav-button.is-on { color: var(--accent); border-color: rgba(245, 165, 36, .5); background: var(--accent-soft); }
+.fav-button:disabled { opacity: .6; cursor: wait; }
+.card-link {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
 
 .loadout-parts { display: flex; flex-wrap: wrap; gap: 6px; }
 .loadout-parts.big { margin-top: 10px; }
@@ -493,6 +522,8 @@ input[type="text"], input[type="datetime-local"] {
   .loadout-card { flex-direction: column; align-items: stretch; }
   .loadout-stats { justify-content: space-between; text-align: left; }
   .register-bar { flex-direction: column; align-items: stretch; }
+  .card-link { flex-direction: column; align-items: stretch; }
+  .fav-form { align-self: flex-start; }
 }
 
 /* 準備中 */
