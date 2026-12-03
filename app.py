@@ -8,7 +8,8 @@
     /          武器比較（main2.py と同じ計算）
     /customs   カスタム総当たり（main5.py と同じ計算）
     /killtime  キルタイム（main3.py と同じ計算）
-    /learning  学習（準備中）
+    /learning  学習（カスタムごとの戦績の記録）
+    /inference 推論（ベイズ最適化で次に試すカスタムを選ぶ）
 """
 
 import os
@@ -19,6 +20,7 @@ import mysql.connector
 from flask import Flask, abort, flash, redirect, render_template, request, url_for
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
+import bayes_opt  # noqa: E402
 import learning_db  # noqa: E402
 from brute_force import SLOTS, load_rules  # noqa: E402
 from custom_score import DEFAULT_MAX_COUNT, DEFAULT_TOP, RULES_PATH, rank_customs  # noqa: E402
@@ -44,6 +46,7 @@ MENU = [
     ("customs", "カスタム総当たり", "wrench"),
     ("killtime", "キルタイム", "timer"),
     ("learning", "学習", "book"),
+    ("inference", "推論", "spark"),
 ]
 
 SLOT_LABELS = {
@@ -646,6 +649,74 @@ def learning_delete_loadout(loadout_id):
         "learning_loadout_delete.html", loadout=loadout,
         weapon=next((w for w in load_weapons() if w["id"] == loadout["weapon_id"]), None),
         parts=describe(loadout, load_attachments(loadout["weapon_id"])),
+    )
+
+
+# ---------- 推論 ----------
+
+# 推論画面に並べる方法: (URL の関数名, 名前, 説明)
+INFERENCE_METHODS = [
+    ("inference_bayes", "ベイズ最適化",
+     "学習画面の戦績から、まだ試していないカスタムの成績を予想し、次に試すとよいカスタムを選びます。"),
+]
+
+
+@app.get("/inference")
+def inference():
+    return render_template("inference.html", methods=INFERENCE_METHODS)
+
+
+@app.get("/inference/bayes")
+def inference_bayes():
+    """GET で条件を表示。「最適化を開始」（run=1）で送られたときだけ計算する。"""
+    learning_tables()
+    weapon_rows = weapons_with_attachments()
+    if not weapon_rows:
+        return render_template("inference_bayes.html", weapon=None)
+
+    default = next((w for w in weapon_rows if w["name"] == LEARNING_DEFAULT_WEAPON), weapon_rows[0])
+    weapon_id = request.args.get("weapon", type=int)
+    weapon = next((w for w in weapon_rows if w["id"] == weapon_id), default)
+    attachments = load_attachments(weapon["id"])
+
+    objective = request.args.get("objective", "kd")
+    if objective not in bayes_opt.OBJECTIVES:
+        objective = "kd"
+    acquisition = request.args.get("acquisition", "ei")
+    if acquisition not in bayes_opt.ACQUISITIONS:
+        acquisition = "ei"
+    max_count = min(max(request.args.get("max", LEARNING_MAX_ATTACHMENTS, type=int), 0), LEARNING_MAX_ATTACHMENTS)
+    top = min(max(request.args.get("top", 10, type=int), 1), 50)
+    kappa = min(max(request.args.get("kappa", bayes_opt.DEFAULT_KAPPA, type=float), 0.0), 10.0)
+
+    loadouts = learning_db.search_loadouts(weapon["id"], {})
+    with_records = [lo for lo in loadouts if lo["matches"]]
+
+    result = error = seconds = None
+    if request.args.get("run"):
+        unavailable, incompatible = load_rules(RULES_PATH, weapon["id"])
+        start = time.time()
+        try:
+            result = bayes_opt.optimize(
+                loadouts, attachments, max_count, unavailable, incompatible,
+                objective=objective, acquisition=acquisition, kappa=kappa, top=top,
+            )
+        except ValueError as e:
+            error = str(e)
+        seconds = time.time() - start
+        if result:
+            for o in result["observed"]:
+                o["parts"] = describe(o["loadout"], attachments)
+            for s in result["suggestions"]:
+                s["parts"] = describe(s, attachments)
+
+    return render_template(
+        "inference_bayes.html", weapons=weapon_rows, weapon=weapon,
+        objectives=bayes_opt.OBJECTIVES, objective=objective,
+        acquisitions=bayes_opt.ACQUISITIONS, acquisition=acquisition,
+        max_count=max_count, max_limit=LEARNING_MAX_ATTACHMENTS, top=top, kappa=kappa,
+        loadout_count=len(loadouts), record_count=sum(lo["matches"] for lo in with_records),
+        tried_count=len(with_records), result=result, error=error, seconds=seconds,
     )
 
 

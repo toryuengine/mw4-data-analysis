@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}推論 | MW4 武器分析{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1>推論</h1>
+  <p>学習画面で記録した戦績をもとに、よいカスタムを推測します。使う方法を選んでください。</p>
+</header>
+
+<div class="method-list">
+  {% for endpoint, name, text in methods %}
+    <a class="method-card" href="{{ url_for(endpoint) }}">
+      <b>{{ name }}</b>
+      <p>{{ text }}</p>
+      <span class="method-go">選択する →</span>
+    </a>
+  {% endfor %}
+</div>
+{% endblock %}

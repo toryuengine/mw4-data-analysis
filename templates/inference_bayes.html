@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}ベイズ最適化 | MW4 武器分析{% endblock %}
+{% block content %}
+<a class="text-link back" href="{{ url_for('inference') }}">← 推論に戻る</a>
+<header class="page-head">
+  <h1>ベイズ最適化</h1>
+  <p>戦績のあるカスタムから、まだ試していないカスタムの成績を予想し、次に試すとよいものを選びます。試した結果を学習画面で記録してからもう一度実行すると、予想がよくなっていきます。</p>
+</header>
+
+{% if not weapon %}
+  <div class="notice">アタッチメントが登録されている武器がありません。</div>
+{% else %}
+<form method="get" class="panel form-panel">
+  <div class="form-grid">
+    <label class="field">
+      <span>武器</span>
+      <select name="weapon" onchange="this.form.submit()">
+        {% for w in weapons %}
+          <option value="{{ w.id }}" {% if w.id == weapon.id %}selected{% endif %}>{{ w.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>最大にする成績</span>
+      <select name="objective">
+        {% for key, (label, _) in objectives.items() %}
+          <option value="{{ key }}" {% if key == objective %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>獲得関数</span>
+      <select name="acquisition">
+        {% for key, label in acquisitions.items() %}
+          <option value="{{ key }}" {% if key == acquisition %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="field">
+      <span>UCB の探索の強さ（κ）</span>
+      <input type="number" name="kappa" min="0" max="10" step="0.5" value="{{ kappa }}">
+    </label>
+    <label class="field">
+      <span>最大セット数</span>
+      <input type="number" name="max" min="0" max="{{ max_limit }}" value="{{ max_count }}">
+    </label>
+    <label class="field">
+      <span>候補の表示件数</span>
+      <input type="number" name="top" min="1" max="50" value="{{ top }}">
+    </label>
+  </div>
+
+  <div class="result-head">
+    <div class="stat-card"><span>登録済みのカスタム</span><b>{{ loadout_count }}</b><small>件</small></div>
+    <div class="stat-card"><span>戦績のあるカスタム</span><b>{{ tried_count }}</b><small>件</small></div>
+    <div class="stat-card"><span>記録した試合</span><b>{{ record_count }}</b><small>試合</small></div>
+  </div>
+
+  <div class="form-row">
+    <span class="hint">
+      {% if tried_count == 0 %}この武器には戦績がまだありません。学習画面で戦績を記録してから実行してください。
+      {% elif tried_count < 3 %}戦績のあるカスタムが少ないので、予想のぶれは大きくなります（3 件以上あると予想が安定してきます）。
+      {% else %}EI は「今の一番よりよくなりそうな量」、UCB は「予想 + κ × 自信のなさ」で候補を選びます。{% endif %}
+    </span>
+    <button type="submit" name="run" value="1" class="primary-button" data-loading="最適化中…">最適化を開始</button>
+  </div>
+</form>
+
+{% if error %}
+  <div class="notice is-error">{{ error }}</div>
+{% endif %}
+
+{% if result %}
+  {% set label = objectives[objective][0] %}
+  {% macro fmt(v) -%}{% if objective == 'win_rate' %}{{ '%.0f'|format(v * 100) }}%{% else %}{{ '%.2f'|format(v) }}{% endif %}{%- endmacro %}
+
+  <section class="panel">
+    <h2>次に試すカスタムの候補 <span class="muted">（{{ label }}・{{ acquisitions[acquisition] }}）</span></h2>
+    <div class="result-head">
+      <div class="stat-card"><span>今までの一番よい {{ label }}</span><b>{{ fmt(result.best) }}</b></div>
+      <div class="stat-card"><span>候補にした組み合わせ</span><b>{{ '{:,}'.format(result.candidates) }}</b><small>{{ '全部' if result.enumerated else 'ランダム＋近いもの' }}</small></div>
+      <div class="stat-card"><span>計算時間</span><b>{{ '%.1f'|format(seconds) }}</b><small>秒</small></div>
+    </div>
+    <div class="loadout-list">
+      {% for s in result.suggestions %}
+        <div class="loadout-card suggestion-card">
+          <span class="suggest-rank">{{ loop.index }}</span>
+          <div class="loadout-parts">
+            {% for slot_label, name, slot in s.parts %}
+              <span class="part"><em>{{ slot_label }}</em>{{ name }}</span>
+            {% else %}
+              <span class="part"><em>-</em>アタッチメントなし</span>
+            {% endfor %}
+          </div>
+          <div class="loadout-stats">
+            <div><span>予想 {{ label }}</span><b>{{ fmt(s.mean) }}</b></div>
+            <div><span>± ぶれ</span><b class="muted">{{ fmt(s.std) }}</b></div>
+            <div><span>{{ 'EI' if acquisition == 'ei' else 'UCB' }}</span><b>{{ '%.3f'|format(s.score) }}</b></div>
+          </div>
+          <form method="post" action="{{ url_for('learning_new') }}">
+            <input type="hidden" name="weapon" value="{{ weapon.id }}">
+            {% for slot, ident in s.attachments.items() %}
+              <input type="hidden" name="att_{{ slot }}" value="{{ ident }}">
+            {% endfor %}
+            <button type="submit" class="primary-button small">このカスタムで戦績を記録</button>
+          </form>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>戦績のあるカスタム <span class="muted">（{{ result.observed|length }} 件・モデルの当てはまり）</span></h2>
+    <div class="loadout-list">
+      {% for o in result.observed %}
+        <a class="loadout-card" href="{{ url_for('learning_detail', loadout_id=o.loadout.id) }}">
+          <div class="loadout-parts">
+            {% for slot_label, name, slot in o.parts %}
+              <span class="part"><em>{{ slot_label }}</em>{{ name }}</span>
+            {% else %}
+              <span class="part"><em>-</em>アタッチメントなし</span>
+            {% endfor %}
+          </div>
+          <div class="loadout-stats">
+            <div><span>試合</span><b>{{ o.weight }}</b></div>
+            <div><span>実際の {{ label }}</span><b>{{ fmt(o.value) }}</b></div>
+            <div><span>モデルの値</span><b class="muted">{{ fmt(o.mean) }}</b></div>
+          </div>
+        </a>
+      {% endfor %}
+    </div>
+    <p class="hint">「モデルの値」は試合数が少ないほど、実際の値から全体の平均に寄せて見積もります（たまたまの好成績を信じすぎないため）。</p>
+  </section>
+{% endif %}
+{% endif %}
+{% endblock %}
