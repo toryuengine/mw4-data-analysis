@@ -9,16 +9,16 @@
 | テーブル | 内容 | 件数 |
 |---|---|---|
 | category | 武器カテゴリー | 2 |
-| weapon | 武器本体のステータス | 12 |
-| muzzle | アタッチメント：マズル | 32 |
-| barrel | アタッチメント：バレル | 12 |
-| laser | アタッチメント：レーザー | 21 |
+| weapon | 武器本体のステータス | 15 |
+| muzzle | アタッチメント：マズル | 48 |
+| barrel | アタッチメント：バレル | 23 |
+| laser | アタッチメント：レーザー | 42 |
 | site | アタッチメント：サイト | 23 |
-| stock | アタッチメント：ストック | 14 |
-| underbarrel | アタッチメント：アンダーバレル | 15 |
-| ammo | アタッチメント：弾薬 | 19 |
-| rear_grip | アタッチメント：リアグリップ | 12 |
-| magazine | アタッチメント：マガジン | 7 |
+| stock | アタッチメント：ストック | 26 |
+| underbarrel | アタッチメント：アンダーバレル | 27 |
+| ammo | アタッチメント：弾薬 | 33 |
+| rear_grip | アタッチメント：リアグリップ | 15 |
+| magazine | アタッチメント：マガジン | 12 |
 | guard | アタッチメント：ガード（CSG-35 から） | 2 |
 | loadout | 学習：一度使ったカスタム（武器＋アタッチメントの組み合わせ。`is_favorite` 1 = お気に入り） | - |
 | loadout_attachment | 学習：カスタムに付けたアタッチメント（スロットごとに 1 行） | - |
@@ -50,7 +50,7 @@ erDiagram
     category ||--o{ weapon : "category_id"
 ```
 
-アタッチメントの各テーブルは `weapon_id` で武器に紐付く（今は HAN 86・VEL 46・CSG-35・WZ.55 STRIGA の分。site は HAN 86 のみ、guard は CSG-35 のみ）。
+アタッチメントの各テーブルは `weapon_id` で武器に紐付く（今は HAN 86・VEL 46・CSG-35・WZ.55 STRIGA・ISO NIGHTSHADE・PPSH-41・X-58 NYX の分。site は HAN 86 のみ、guard は CSG-35 のみ）。
 
 ---
 
