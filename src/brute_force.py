@@ -9,6 +9,7 @@
 """
 
 import json
+import os
 
 SLOTS = ["muzzle", "barrel", "laser", "site", "stock", "underbarrel", "ammo", "rear_grip", "magazine", "guard"]
 
@@ -52,6 +53,41 @@ def load_rules(path, weapon_id):
         incompatible.add(frozenset({a, b}))
 
     return unavailable, incompatible
+
+
+def format_item(slot, ident):
+    """("stock", 1) を "stock:1" にする（parse_item の逆）。"""
+    return f"{slot}:{ident}"
+
+
+def save_rules(path, weapon_id, unavailable, incompatible):
+    """指定した武器のルールを incompatible.json に書く（ほかの武器のルールはそのまま）。
+
+    unavailable  : {スロット名: {ident, ...}}
+    incompatible : {frozenset({(スロット名, ident), (スロット名, ident)}), ...}
+    スロットは SLOTS の順、番号は小さい順に並べる。武器は id の順。
+    """
+    data = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+
+    order = {slot: n for n, slot in enumerate(SLOTS)}
+    item_key = lambda item: (order[item[0]], item[1])  # noqa: E731
+    pairs = sorted((sorted(pair, key=item_key) for pair in incompatible),
+                   key=lambda p: (item_key(p[0]), item_key(p[1])))
+    data[str(weapon_id)] = {
+        "unavailable": {slot: sorted(unavailable[slot]) for slot in SLOTS if unavailable.get(slot)},
+        "incompatible": [[format_item(*a), format_item(*b)] for a, b in pairs],
+    }
+    data = dict(sorted(data.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else float("inf")))
+
+    # 書きかけのファイルが残らないよう、別名で書いてから置き換える
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(tmp, path)
 
 
 def check_fixed(fixed, slots, max_count, unavailable, incompatible):

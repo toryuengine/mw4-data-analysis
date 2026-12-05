@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{{ weapon.name }} | MW4 武器分析{% endblock %}
+{% block content %}
+<a class="text-link back" href="{{ url_for('weaponlist') }}">← 武器一覧に戻る</a>
+<header class="page-head">
+  <h1>{{ weapon.name }}</h1>
+  <p>アタッチメントの除外を設定します（incompatible.json に保存）。カスタム総当たり・学習画面の登録・ベイズ最適化で、ここで除外したものは使われません。</p>
+</header>
+
+{% if not slots %}
+  <div class="notice">この武器にはアタッチメントがまだ登録されていません。</div>
+{% else %}
+<div class="result-head">
+  <div class="stat-card"><span>カテゴリー</span><b>{{ category_name }}</b></div>
+  <div class="stat-card"><span>アタッチメント</span><b>{{ attachment_count }}</b><small>個</small></div>
+  <div class="stat-card"><span>付けられない</span><b>{{ excluded_count }}</b><small>個</small></div>
+  <div class="stat-card"><span>一緒に付けられない組み合わせ</span><b>{{ pairs|length }}</b><small>組</small></div>
+</div>
+
+<form method="post" action="{{ url_for('weaponlist_unavailable', weapon_id=weapon.id) }}" class="panel form-panel">
+  <h2>付けられないアタッチメント</h2>
+  <p class="hint">この武器に付けられないアタッチメントを押して選び（赤・打ち消し線になる）、「保存する」を押してください。もう一度押すと戻ります。</p>
+  {% for slot in slots %}
+    <div class="picker-group">
+      <div class="picker-group-name">{{ slot_labels.get(slot, slot) }}</div>
+      <div class="chips">
+        {% for ident, row in attachments[slot].items() %}
+          <label class="chip exclude" title="{{ slot }}:{{ ident }}">
+            <input type="checkbox" name="x" value="{{ slot }}:{{ ident }}" {% if ident in unavailable.get(slot, ()) %}checked{% endif %}>
+            <span>{{ row.name }}</span>
+          </label>
+        {% endfor %}
+      </div>
+    </div>
+  {% endfor %}
+  <div class="form-row">
+    <span class="hint">保存すると、カスタム総当たりの覚えておいた結果は消えます（新しいルールで計算し直すため）。</span>
+    <button type="submit" class="primary-button">保存する</button>
+  </div>
+</form>
+
+<section class="panel" id="incompatible">
+  <h2>一緒に付けられない組み合わせ</h2>
+  {% if pairs %}
+    <div class="pair-list">
+      {% for p in pairs %}
+        <div class="pair-row">
+          <span>{{ p.label }}</span>
+          <form method="post" action="{{ url_for('weaponlist_incompatible', weapon_id=weapon.id) }}">
+            <input type="hidden" name="action" value="delete">
+            <input type="hidden" name="pair" value="{{ p.value }}">
+            <button type="submit" class="icon-button" title="この組み合わせを削除" aria-label="この組み合わせを削除">×</button>
+          </form>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-inline">一緒に付けられない組み合わせはまだありません。</div>
+  {% endif %}
+
+  <form method="post" action="{{ url_for('weaponlist_incompatible', weapon_id=weapon.id) }}" class="form-panel">
+    <input type="hidden" name="action" value="add">
+    <div class="form-grid">
+      {% for name, label in [('a', '1 つ目'), ('b', '2 つ目')] %}
+        <label class="field">
+          <span>{{ label }}</span>
+          <select name="{{ name }}" required>
+            <option value="">選んでください</option>
+            {% for slot in slots %}
+              <optgroup label="{{ slot_labels.get(slot, slot) }}">
+                {% for ident, row in attachments[slot].items() %}
+                  <option value="{{ slot }}:{{ ident }}">{{ row.name }}</option>
+                {% endfor %}
+              </optgroup>
+            {% endfor %}
+          </select>
+        </label>
+      {% endfor %}
+    </div>
+    <div class="form-row">
+      <span class="hint">違うスロットのアタッチメントを 2 つ選んで追加します。</span>
+      <button type="submit" class="primary-button">組み合わせを追加</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

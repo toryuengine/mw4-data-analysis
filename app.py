@@ -22,7 +22,7 @@ from flask import Flask, abort, flash, redirect, render_template, request, url_f
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
 import bayes_opt  # noqa: E402
 import learning_db  # noqa: E402
-from brute_force import SLOTS, load_rules  # noqa: E402
+from brute_force import SLOTS, load_rules, parse_item, save_rules  # noqa: E402
 from custom_score import DEFAULT_MAX_COUNT, DEFAULT_TOP, RULES_PATH, rank_customs  # noqa: E402
 from db import fetch_attachments, fetch_categories, fetch_weapons  # noqa: E402
 from killtime import DEFAULT_HP, kill_time  # noqa: E402
@@ -215,6 +215,115 @@ def weaponlist():
         "weaponlist.html", rows=rows, categories=categories, counts=counts,
         category_id=category_id, weapon_count=len(weapon_rows),
     )
+
+
+def find_weapon(weapon_id):
+    weapon = next((w for w in load_weapons() if w["id"] == weapon_id), None)
+    if weapon is None:
+        abort(404)
+    return weapon
+
+
+def rule_item(text, attachments):
+    """フォームの "スロット名:ident" を (スロット名, ident) にする。その武器にないものは None。"""
+    try:
+        slot, ident = parse_item(text or "")
+    except ValueError:
+        return None
+    return (slot, ident) if ident in attachments.get(slot, {}) else None
+
+
+def item_label(item, attachments):
+    slot, ident = item
+    return f"{SLOT_LABELS.get(slot, slot)}「{attachments.get(slot, {}).get(ident, {}).get('name', f'#{ident}')}」"
+
+
+def sorted_pair(pair):
+    """組み合わせの 2 つを SLOTS の順に並べる。"""
+    return sorted(pair, key=lambda item: (SLOTS.index(item[0]), item[1]))
+
+
+def pair_label(pair, attachments):
+    a, b = sorted_pair(pair)
+    return f"{item_label(a, attachments)}と{item_label(b, attachments)}"
+
+
+@app.get("/weapon-list/<int:weapon_id>")
+def weaponlist_detail(weapon_id):
+    """武器のアタッチメントの除外（incompatible.json）を設定する画面。"""
+    weapon = find_weapon(weapon_id)
+    categories = {c["id"]: c["name"] for c in cached("categories", fetch_categories)}
+    attachments = load_attachments(weapon_id)
+    unavailable, incompatible = load_rules(RULES_PATH, weapon_id)
+    pairs = []
+    for pair in incompatible:
+        a, b = sorted_pair(pair)
+        pairs.append({"key": (SLOTS.index(a[0]), a[1], SLOTS.index(b[0]), b[1]),
+                      "label": pair_label(pair, attachments), "value": f"{a[0]}:{a[1]}|{b[0]}:{b[1]}"})
+    pairs.sort(key=lambda p: p["key"])
+    return render_template(
+        "weaponlist_detail.html", weapon=weapon, category_name=categories.get(weapon["category_id"], "-"),
+        attachments=attachments, slots=[s for s in SLOTS if s in attachments], slot_labels=SLOT_LABELS,
+        unavailable=unavailable, pairs=pairs,
+        attachment_count=sum(len(v) for v in attachments.values()),
+        excluded_count=sum(len(v & set(attachments.get(slot, {}))) for slot, v in unavailable.items()),
+    )
+
+
+@app.post("/weapon-list/<int:weapon_id>/unavailable")
+def weaponlist_unavailable(weapon_id):
+    """チェックしたアタッチメントを「付けられないアタッチメント」として保存する（チェックを外したものは戻す）。"""
+    find_weapon(weapon_id)
+    attachments = load_attachments(weapon_id)
+    _, incompatible = load_rules(RULES_PATH, weapon_id)
+    unavailable = {}
+    for text in request.form.getlist("x"):
+        item = rule_item(text, attachments)
+        if item:
+            unavailable.setdefault(item[0], set()).add(item[1])
+    save_rules(RULES_PATH, weapon_id, unavailable, incompatible)
+    _rank_cache.clear()
+    count = sum(len(v) for v in unavailable.values())
+    flash(f"付けられないアタッチメントを保存しました（{count} 個）。" if count
+          else "付けられないアタッチメントをなしにしました。", "info")
+    return redirect(url_for("weaponlist_detail", weapon_id=weapon_id))
+
+
+@app.post("/weapon-list/<int:weapon_id>/incompatible")
+def weaponlist_incompatible(weapon_id):
+    """一緒に付けられない組み合わせを追加（action=add, a, b）・削除（action=delete, pair）する。"""
+    find_weapon(weapon_id)
+    attachments = load_attachments(weapon_id)
+    unavailable, incompatible = load_rules(RULES_PATH, weapon_id)
+    back = redirect(url_for("weaponlist_detail", weapon_id=weapon_id) + "#incompatible")
+
+    if request.form.get("action") == "delete":
+        texts = (request.form.get("pair") or "").split("|")
+        items = [rule_item(t, attachments) for t in texts]
+        pair = frozenset(items) if len(items) == 2 and all(items) else None
+        if pair not in incompatible:
+            flash("その組み合わせは登録されていません。", "error")
+            return back
+        incompatible.discard(pair)
+        save_rules(RULES_PATH, weapon_id, unavailable, incompatible)
+        _rank_cache.clear()
+        flash(f"{pair_label(pair, attachments)}の組み合わせを削除しました。", "info")
+        return back
+
+    a = rule_item(request.form.get("a"), attachments)
+    b = rule_item(request.form.get("b"), attachments)
+    if not a or not b:
+        flash("アタッチメントを 2 つ選んでください。", "error")
+    elif a[0] == b[0]:
+        flash("同じスロットのアタッチメントはもともと一緒に付けられません。違うスロットから選んでください。", "error")
+    elif frozenset({a, b}) in incompatible:
+        flash("その組み合わせは登録済みです。", "error")
+    else:
+        incompatible.add(frozenset({a, b}))
+        save_rules(RULES_PATH, weapon_id, unavailable, incompatible)
+        _rank_cache.clear()
+        flash(f"{pair_label({a, b}, attachments)}を一緒に付けられない組み合わせに追加しました。", "info")
+    return back
 
 
 # ---------- 武器比較 ----------

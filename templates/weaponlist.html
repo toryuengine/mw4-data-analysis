@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-head">
   <h1>武器一覧</h1>
-  <p>DB に登録されている武器の基本ステータス（アタッチメントなし）。見出しをクリックすると並べ替えられます。全 {{ weapon_count }} 武器。</p>
+  <p>DB に登録されている武器の基本ステータス（アタッチメントなし）。見出しをクリックすると並べ替え、武器名をクリックするとアタッチメントの除外を設定できます。全 {{ weapon_count }} 武器。</p>
 </header>
 
 <form method="get" class="panel form-panel">
@@ -54,7 +54,7 @@
       <tbody>
         {% for w in rows %}
           <tr>
-            <td class="left name">{{ w.name }}</td>
+            <td class="left name"><a class="row-link" href="{{ url_for('weaponlist_detail', weapon_id=w.id) }}">{{ w.name }}</a></td>
             <td class="left">{{ w.category_name }}</td>
             <td class="left att">{{ w.fire_mode|replace(',', '・') if w.fire_mode else '-' }}</td>
             {% for key in ['power', 'range', 'accuracy', 'mobility', 'handling', 'rpm', 'magazine_size', 'reserve_ammo', 'ads_in_time', 'sprint_to_fire', 'reload_time', 'move_speed'] %}
