@@ -23,10 +23,10 @@
 | loadout | 学習：一度使ったカスタム（武器＋アタッチメントの組み合わせ。`is_favorite` 1 = お気に入り） | - |
 | loadout_attachment | 学習：カスタムに付けたアタッチメント（スロットごとに 1 行） | - |
 | game_mode | 学習：ゲームモードの一覧（`is_active` フラグで表示を管理） | 4 |
-| game_map | 学習：マップの一覧（`is_active` フラグで表示を管理） | 20 |
+| game_map | 学習：マップの一覧（`is_active` フラグで表示を管理） | 22 |
 | match_record | 学習：試合ごとのキル・デス・勝敗（`is_win` 1 = 勝ち / 0 = 負け）・ゲームモード（`mode_id`）・マップ（`map_id`）・メモ・記録日時（自動） | - |
 
-学習の 5 テーブルは app.py の学習画面を初めて開いたときに自動で作る（`src/learning_db.py` の `ensure_tables()`）。game_mode・game_map が空なら、`CHOICE_TABLES` に書いた 4 ゲームモード・20 マップを登録する。
+学習の 5 テーブルは app.py の学習画面を初めて開いたときに自動で作る（`src/learning_db.py` の `ensure_tables()`）。game_mode・game_map が空なら、`CHOICE_TABLES` に書いた 4 ゲームモード・22 マップを登録する。
 
 ゲームモード・マップの管理（2 つとも同じ列。行は消さずにフラグで切り替える。過去の戦績の名前はそのまま残る）：
 
@@ -40,7 +40,7 @@
 UPDATE game_mode SET is_active = 0 WHERE name = 'キルコンファーム';  -- プルダウンに出さない
 UPDATE game_map  SET is_active = 1 WHERE name = 'カフェ';            -- また出す
 INSERT INTO game_mode (name, sort_order) VALUES ('新モード', 5);     -- ゲームモードを追加
-INSERT INTO game_map  (name, sort_order) VALUES ('新マップ', 21);    -- マップを追加
+INSERT INTO game_map  (name, sort_order) VALUES ('新マップ', 23);    -- マップを追加
 ```
 
 ## 関連
