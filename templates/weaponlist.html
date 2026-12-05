@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}武器一覧 | MW4 武器分析{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1>武器一覧</h1>
+  <p>DB に登録されている武器の基本ステータス（アタッチメントなし）。見出しをクリックすると並べ替えられます。全 {{ weapon_count }} 武器。</p>
+</header>
+
+<form method="get" class="panel form-panel">
+  <div class="form-row wrap">
+    <div class="segmented">
+      <label>
+        <input type="radio" name="category" value="" {% if category_id is none %}checked{% endif %} onchange="this.form.submit()">
+        <span>すべて（{{ weapon_count }}）</span>
+      </label>
+      {% for c in categories %}
+        <label>
+          <input type="radio" name="category" value="{{ c.id }}" {% if c.id == category_id %}checked{% endif %} onchange="this.form.submit()">
+          <span>{{ c.name }}（{{ counts.get(c.id, 0) }}）</span>
+        </label>
+      {% endfor %}
+    </div>
+    <noscript><button type="submit" class="primary-button">絞り込む</button></noscript>
+  </div>
+</form>
+
+{% if not rows %}
+  <div class="notice">このカテゴリーの武器はまだ登録されていません。</div>
+{% else %}
+<section class="panel">
+  <div class="table-wrap">
+    <table class="data sortable">
+      <thead>
+        <tr>
+          <th class="left">武器</th>
+          <th class="left">カテゴリー</th>
+          <th class="left">射撃モード</th>
+          <th>威力</th>
+          <th>射程</th>
+          <th>命中</th>
+          <th>機動性</th>
+          <th>操作性</th>
+          <th>RPM</th>
+          <th>装弾数</th>
+          <th>予備弾</th>
+          <th>エイム開始<small>ms</small></th>
+          <th>ダッシュ後射撃<small>ms</small></th>
+          <th>リロード<small>ms</small></th>
+          <th>移動速度<small>m/s</small></th>
+          <th class="left">ダメージ（距離）</th>
+          <th>アタッチメント</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for w in rows %}
+          <tr>
+            <td class="left name">{{ w.name }}</td>
+            <td class="left">{{ w.category_name }}</td>
+            <td class="left att">{{ w.fire_mode|replace(',', '・') if w.fire_mode else '-' }}</td>
+            {% for key in ['power', 'range', 'accuracy', 'mobility', 'handling', 'rpm', 'magazine_size', 'reserve_ammo', 'ads_in_time', 'sprint_to_fire', 'reload_time', 'move_speed'] %}
+              <td>{{ w[key] if w[key] is not none else '-' }}</td>
+            {% endfor %}
+            <td class="left att" data-sort="{{ w.damage_steps[0][0] if w.damage_steps else 0 }}">
+              {%- for damage, upto in w.damage_steps -%}
+                {% if not loop.first %} → {% endif %}{{ damage }}{% if upto is not none %}<small class="inline">〜{{ upto }}m</small>{% endif %}
+              {%- else -%}-{%- endfor -%}
+            </td>
+            <td data-sort="{{ w.attachment_count }}">{{ w.attachment_count if w.attachment_count else '-' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="hint">ダメージは胴体への 1 発のダメージで、「〜32m」はその距離まで。最後の値はそれより遠く全部。アタッチメントは DB に登録されている数。</p>
+</section>
+{% endif %}
+{% endblock %}

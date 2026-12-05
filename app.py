@@ -24,7 +24,7 @@ import bayes_opt  # noqa: E402
 import learning_db  # noqa: E402
 from brute_force import SLOTS, load_rules  # noqa: E402
 from custom_score import DEFAULT_MAX_COUNT, DEFAULT_TOP, RULES_PATH, rank_customs  # noqa: E402
-from db import fetch_attachments, fetch_weapons  # noqa: E402
+from db import fetch_attachments, fetch_categories, fetch_weapons  # noqa: E402
 from killtime import DEFAULT_HP, kill_time  # noqa: E402
 from standard_score import standard_scores  # noqa: E402
 from stat_catalog import DEFAULT_SELECTED, KILLTIME_DISTANCE, STAT_CATALOG, stat_value  # noqa: E402
@@ -42,6 +42,7 @@ LEARNING_MAX_ATTACHMENTS = DEFAULT_MAX_COUNT
 
 # 左のメニュー: (URL の関数名, 表示名, アイコン名)
 MENU = [
+    ("weaponlist", "武器一覧", "list"),
     ("weapons", "武器比較", "chart"),
     ("customs", "カスタム総当たり", "wrench"),
     ("killtime", "キルタイム", "timer"),
@@ -168,6 +169,52 @@ def reload():
     _cache.clear()
     _rank_cache.clear()
     return redirect(request.referrer or url_for("weapons"))
+
+
+# ---------- 武器一覧 ----------
+
+def damage_steps(w):
+    """距離ごとのダメージを [(ダメージ, その距離の上限 m または None), ...] にする（None は「それより遠く全部」）。"""
+    steps = []
+    for n in range(1, 5):
+        damage = w.get(f"range{n}_damage")
+        if damage is None:
+            break
+        upto = w.get(f"range{n}_max")
+        steps.append((damage, upto))
+        if upto is None:
+            break
+    return steps
+
+
+@app.get("/weapon-list")
+def weaponlist():
+    """登録されている武器の基本ステータスを一覧にする。category でカテゴリーを絞り込む。"""
+    weapon_rows = load_weapons()
+    categories = cached("categories", fetch_categories)
+    names = {c["id"]: c["name"] for c in categories}
+    category_id = request.args.get("category", type=int)
+    if category_id not in names:
+        category_id = None
+    counts = {c["id"]: 0 for c in categories}
+    for w in weapon_rows:
+        counts[w["category_id"]] = counts.get(w["category_id"], 0) + 1
+
+    rows = []
+    for w in weapon_rows:
+        if category_id is not None and w["category_id"] != category_id:
+            continue
+        attachments = load_attachments(w["id"])
+        rows.append({
+            **w,
+            "category_name": names.get(w["category_id"], "-"),
+            "damage_steps": damage_steps(w),
+            "attachment_count": sum(len(v) for v in attachments.values()),
+        })
+    return render_template(
+        "weaponlist.html", rows=rows, categories=categories, counts=counts,
+        category_id=category_id, weapon_count=len(weapon_rows),
+    )
 
 
 # ---------- 武器比較 ----------

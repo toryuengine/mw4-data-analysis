@@ -36,6 +36,17 @@ def fetch_weapons():
         conn.close()
 
 
+def fetch_categories():
+    """category テーブルの全行 [{id, name}, ...] を id 順に返す。"""
+    conn = connect()
+    try:
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT id, name FROM category ORDER BY id")
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
 def fetch_weapon(weapon_id):
     """weapon テーブルの 1 行を辞書で返す。なければ ValueError。"""
     conn = connect()

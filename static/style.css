@@ -246,6 +246,7 @@ table.data .avg { font-weight: 700; }
 table.data .rank { color: var(--accent); font-weight: 700; }
 table.data .att { color: #cfd4dc; }
 table.data small { display: block; color: var(--muted); font-size: 11px; }
+table.data small.inline { display: inline; margin-left: 2px; }
 .mark { color: #fca5a5; margin-left: 2px; }
 .badge {
   display: inline-block;
